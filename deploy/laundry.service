@@ -1,0 +1,22 @@
+[Unit]
+Description=Online Laundry UKM — Django (Gunicorn)
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/laundry/backend
+EnvironmentFile=/opt/laundry/.env
+ExecStart=/opt/laundry/venv/bin/gunicorn config.wsgi:application \
+    --bind 127.0.0.1:8001 \
+    --workers 3 \
+    --threads 2 \
+    --timeout 30 \
+    --access-logfile /var/log/laundry/access.log \
+    --error-logfile /var/log/laundry/error.log
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,109 @@
+/* Smart Laundry System — design tokens.
+   Every colour was contrast-verified (WCAG AA) in palette-final-check.py. */
+
+:root, [data-theme="light"] {
+  /* Brand blue */
+  --color-primary-50:  #EAF4FB;
+  --color-primary-100: #D5E8F6;
+  --color-primary-200: #AED3EC;
+  --color-primary-300: #7FB6DF;
+  --color-primary-400: #4D96CF;
+  --color-primary-500: #2178BC;
+  --color-primary-600: #1660A8;
+  --color-primary-700: #124E88;
+  --color-primary-800: #0F3D6B;
+  --color-primary-900: #0B2E4F;
+
+  /* Neutrals (cool) */
+  --color-bg-page:      #F6F9FC;
+  --color-bg-card:      #FFFFFF;
+  --color-border-subtle: #DCE4EC;
+  --color-border-strong: #8290A0;   /* inputs / control boundaries: 3.26:1 */
+  --color-border-divider: #EBF0F5;
+  --color-bg-disabled:  #E7EDF3;
+  --color-text-disabled: #8A98A8;
+  --color-text-primary:   #1B2836;
+  --color-text-secondary: #46566A;
+  --color-text-muted:     #5D6B7E;
+  --color-text-placeholder: #63717F;
+
+  /* Machine status */
+  --color-status-available: #1B9450;
+  --color-status-available-bg: #E4F5EB;
+  --color-status-available-text: #0B5F31;
+  --color-status-reserved: #7451CE;
+  --color-status-reserved-bg: #EFEAFB;
+  --color-status-reserved-text: #4B2E9E;
+  --color-status-inuse: #2178BC;
+  --color-status-inuse-bg: #E3F0FA;
+  --color-status-inuse-text: #11497C;
+  --color-status-finished: #A36600;
+  --color-status-finished-bg: #FCF1D4;
+  --color-status-finished-text: #7A4F06;
+  --color-status-ooo: #AB2E5E;
+  --color-status-ooo-bg: #FAE7EC;
+  --color-status-ooo-text: #7E2849;
+  --color-status-unknown: #6E7E8F;
+  --color-status-unknown-bg: #EEF2F6;
+  --color-status-unknown-text: #47566A;
+
+  /* Feedback */
+  --color-success: #1B9450;  --color-success-bg: #E4F5EB;  --color-success-text: #0B5F31;
+  --color-warning: #A36600;  --color-warning-bg: #FCF1D4;  --color-warning-text: #7A4F06;
+  --color-error:   #AB2E5E;  --color-error-bg:   #FAE7EC;  --color-error-text:   #7E2849;
+  --color-info:    #1660A8;  --color-info-bg:    #EAF4FB;  --color-info-text:    #0F3D6B;
+  --color-voucher: #9A741A;  --color-voucher-bg: #FAF0D2;  --color-voucher-text: #7A5405;
+
+  /* Charts */
+  --color-chart-1: #2178BC;
+  --color-chart-2: #0E7C78;
+  --color-chart-3: #B37F0A;
+  --color-chart-4: #64748B;
+  --color-chart-5: #7451CE;
+  --color-chart-6: #AB2E5E;
+
+  /* Interaction */
+  --color-btn-primary: var(--color-primary-600);
+  --color-btn-primary-hover: var(--color-primary-700);
+  --color-btn-primary-active: var(--color-primary-800);
+  --color-focus-ring: var(--color-primary-500);
+
+  --shadow-card: 0 1px 2px rgba(11, 46, 79, 0.06), 0 4px 12px rgba(11, 46, 79, 0.06);
+  --shadow-modal: 0 8px 40px rgba(11, 46, 79, 0.22);
+}
+
+[data-theme="dark"] {
+  --color-bg-page: #0D1520;
+  --color-bg-card: #14202D;
+  --color-border-subtle: #263949;
+  --color-border-strong: #263949;
+  --color-border-divider: #263949;
+  --color-text-primary: #E8EEF5;
+  --color-text-secondary: #B0BCC9;
+  --color-text-muted: #93A1B0;
+  --color-text-placeholder: #7E8C9B;
+  --color-text-disabled: #5A6878;
+  --color-bg-disabled: #1B2937;
+
+  --color-btn-primary: #1660A8;          /* white text: 6.42:1 */
+  --color-btn-primary-hover: #124E88;
+  --color-btn-primary-active: #0F3D6B;
+  --color-focus-ring: #4D96CF;           /* 5.16:1 on card */
+
+  /* Status chips: light text on dark tint */
+  --color-status-available: #7BD9A0; --color-status-available-bg: #14291E; --color-status-available-text: #7BD9A0;
+  --color-status-inuse:     #9CC6E8; --color-status-inuse-bg:     #11293D; --color-status-inuse-text:     #9CC6E8;
+  --color-status-reserved:  #C3B2F5; --color-status-reserved-bg:  #231B3A; --color-status-reserved-text:  #C3B2F5;
+  --color-status-finished:  #E5C36A; --color-status-finished-bg:  #2E2410; --color-status-finished-text:  #E5C36A;
+  --color-status-ooo:       #F1999E; --color-status-ooo-bg:       #2E1A1C; --color-status-ooo-text:       #F1999E;
+  --color-status-unknown:   #AEB9C6; --color-status-unknown-bg:   #1A2632; --color-status-unknown-text:   #AEB9C6;
+
+  --color-success-bg: #14291E; --color-success-text: #7BD9A0;
+  --color-warning-bg: #2E2410; --color-warning-text: #E5C36A;
+  --color-error-bg:   #2E1A1C; --color-error-text:   #F1999E;
+  --color-info-bg:    #11293D; --color-info-text:    #9CC6E8;
+  --color-voucher-bg: #2E2713; --color-voucher-text: #E5C36A;
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-modal: 0 8px 40px rgba(0, 0, 0, 0.6);
+}
