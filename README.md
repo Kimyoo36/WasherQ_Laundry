@@ -39,6 +39,7 @@ python -m venv .venv && .venv/Scripts/activate    # optional
 pip install -r requirements.txt
 python manage.py migrate
 python manage.py seed          # 9 demo accounts + 14 days of history
+python manage.py test core     # 14 backend tests (pricing, combo, wallet, basket…)
 python manage.py runserver 8000
 
 # 2. frontend (http://localhost:5173)
@@ -116,6 +117,23 @@ redirected to their role home.
 
 ## Business rules implemented
 
+- **Pricing: Washer RM 5.00 (45 min) · Dryer RM 6.00 (35 min)** — shown everywhere via the
+  `<PricingTriangle />` 3-tier pyramid (RM 11 Wash+Dry combo at the apex, individual cycles
+  in the middle, voucher/penalty/wallet at the base). Fees are read live from the API, so
+  owner price changes in Admin propagate automatically.
+- **Campus Wallet**: prepaid balance (RM 10/20/50 top-ups), one-tap payment for washes and
+  penalties, full ledger, and **automatic refunds to the wallet when a machine breaks down
+  mid-cycle** (with notification + audit log).
+- **Wash + Dry Combo**: opt in when paying for a washer; ~10 minutes before the wash ends the
+  student is auto-queued (or a dryer is held) with a notification.
+- **Proactive alerts**: `ending_soon` (5 min before cycle end), `penalty_warning` (5 min before
+  the 20-min collection deadline), both once per cycle; web-push opt-in with in-app fallback
+  when VAPID keys aren't configured.
+- **Holding basket**: overdue finished machines can be emptied by the crew into a numbered
+  basket (student notified, machine freed for the queue, no penalty charged) — students mark
+  retrieval, the owner sees the full log.
+- **Peak-hour forecast**: `/api/board/peak-hours/` occupancy by hour (weekday/weekend) with
+  "quietest hours today" on the student board and owner overview.
 - Hold time **15 min**; unpaid holds auto-release and the machine is re-offered to the queue.
 - Penalty **RM1 once per cycle** if clothes aren't collected within **20 min**; shown unpaid with a Pay Now button; owner can reverse it with a logged reason.
 - Every 10th completed use issues one **RM1 voucher** automatically (progress bar + Claim); a voucher reduces one wash fee.
@@ -130,7 +148,7 @@ redirected to their role home.
 
 | Table | Key columns |
 |-------|-------------|
-| `core_user` | id, username (UKM email), password (hashed), first/last name, **role** (student/owner/crew), matric_number (unique), phone, is_suspended, failed_attempts, locked_until, uses_count |
+| `core_user` | id, username (UKM email), password (hashed), first/last name, **role** (student/owner/crew), matric_number (unique), phone, is_suspended, failed_attempts, locked_until, uses_count, wallet_balance |
 | `core_loginactivity` | id, user_id, username, role, **action** (login/failed_login/signup/logout/lockout), status, timestamp, ip_address, device |
 | `core_machine` | id, code (W1–W5, D1–D5), machine_type, status, cycle_minutes, fee_rm, current_user_id, hold_expires_at, cycle_started_at, cycle_ends_at, cycle_finished_at, collect_deadline, heartbeat_at |
 | `core_queueentry` | id, machine_type, user_id, joined_at, position, notified (unique per type+user) |

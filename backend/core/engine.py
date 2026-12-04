@@ -10,12 +10,15 @@ book the same machine") on both SQLite (serialised writes) and MySQL/InnoDB.
 """
 import logging
 import random
+from django.db.models import Max
 from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 from django.conf import settings
 
-from .models import Machine, QueueEntry, UsageRecord, Payment, Penalty, Voucher, User, Notification
+from .models import (Machine, QueueEntry, UsageRecord, Payment, Penalty, Voucher,
+                     User, Notification, WalletTransaction, AuditLog, HoldingBasketItem)
+from decimal import Decimal
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +44,9 @@ def _email(user, subject, message):
 def tick():
     """Advance all machine state machines. Idempotent; safe to call often."""
     _expire_holds()
+    _combo_handoff()
+    _ending_soon_alerts()
+    _penalty_warning_alerts()
     _finish_cycles()
     _charge_penalties()
     _expire_heartbeats()
@@ -86,6 +92,122 @@ def _finish_cycles():
                        '%d minutes to avoid the RM1 late-collection penalty.'
                        % (m.code, RULES['COLLECT_GRACE_MINUTES']))
             log.info('cycle finished on %s', m.code)
+
+
+@transaction.atomic
+def refund_faulted_cycle(machine, actor=None):
+    """When an IN_USE machine is taken Out of Order: refund that cycle's fee
+    to the student's Campus Wallet, log the ledger row + audit entry, and
+    notify them. Safe to call when the machine was not running (no-op)."""
+    m = Machine.objects.select_for_update().get(pk=machine.pk)
+    if not m.current_user_id or not m.cycle_started_at:
+        return None
+    usage = UsageRecord.objects.filter(machine=m, user_id=m.current_user_id,
+                                       ended_at__isnull=True).order_by('-started_at').first()
+    if not usage:
+        return None
+    # close the interrupted cycle and refund the fee
+    usage.ended_at = now()
+    usage.save(update_fields=['ended_at'])
+    u = User.objects.select_for_update().get(pk=m.current_user_id)
+    u.wallet_balance = (u.wallet_balance or Decimal('0.00')) + usage.fee_rm
+    u.save(update_fields=['wallet_balance'])
+    WalletTransaction.objects.create(
+        user=u, kind=WalletTransaction.Kind.REFUND, amount_rm=usage.fee_rm,
+        balance_after=u.wallet_balance, notes='Auto-refund: %s broke down mid-cycle' % m.code)
+    Notification.objects.create(
+        user=u, kind='refund', machine=m,
+        message='RM %s was refunded to your Campus Wallet — %s broke down during your cycle. No further action needed.'
+                % (usage.fee_rm, m.code))
+    AuditLog.objects.create(
+        actor=actor, action='fault_refund', target=m.code,
+        details='RM %s refunded to %s' % (usage.fee_rm, u.username))
+    # the machine returns to service with a clean state
+    m.status = Machine.Status.OUT_OF_ORDER
+    m.current_user = None
+    m.cycle_started_at = None
+    m.cycle_ends_at = None
+    m.hold_expires_at = None
+    m.save(update_fields=['status', 'current_user', 'cycle_started_at', 'cycle_ends_at',
+                          'hold_expires_at', 'updated_at'])
+    return usage
+
+
+@transaction.atomic
+def _combo_handoff():
+    """Wash + Dry combo: about 10 minutes before the wash ends, queue the
+    student for a dryer (or reserve one outright if free) so they can move
+    clothes straight over. Fires once per usage record."""
+    from django.db.models import Q
+    window_start = now() + timedelta(minutes=10)
+    running = Machine.objects.select_for_update().filter(
+        status=Machine.Status.IN_USE, cycle_ends_at__gte=now(), cycle_ends_at__lte=window_start)
+    for m in running:
+        if m.machine_type != Machine.Type.WASHER or not m.current_user_id:
+            continue
+        usage = UsageRecord.objects.filter(machine=m, user_id=m.current_user_id,
+                                           ended_at__isnull=True).order_by('-started_at').first()
+        if not usage or not usage.combo_dryer:
+            continue
+        # already queued or already holding a dryer? then nothing to do
+        if QueueEntry.objects.filter(user_id=m.current_user_id, machine_type=Machine.Type.DRYER).exists():
+            continue
+        if Machine.objects.filter(current_user_id=m.current_user_id,
+                                  machine_type=Machine.Type.DRYER,
+                                  status=Machine.Status.RESERVED).exists():
+            continue
+        free = Machine.objects.select_for_update().filter(
+            machine_type=Machine.Type.DRYER, status=Machine.Status.AVAILABLE).first()
+        if free:
+            free.status = Machine.Status.RESERVED
+            free.current_user_id = m.current_user_id
+            free.hold_expires_at = now() + timedelta(minutes=RULES['HOLD_MINUTES'] + 5)
+            free.save(update_fields=['status', 'current_user', 'hold_expires_at', 'updated_at'])
+            Notification.objects.create(
+                user_id=m.current_user_id, kind='your_turn', machine=free,
+                message='Combo hand-off: %s is now held for you — move your clothes over when the wash ends.' % free.name)
+        else:
+            max_pos = QueueEntry.objects.filter(machine_type=Machine.Type.DRYER)                 .aggregate(mx=Max('position'))['mx']
+            QueueEntry.objects.create(user_id=m.current_user_id, machine_type=Machine.Type.DRYER,
+                                      position=(max_pos or 0) + 1)
+            Notification.objects.create(
+                user_id=m.current_user_id, kind='combo_queued', machine=m,
+                message='Combo hand-off: you are queued for a dryer for when your wash on %s ends.' % m.code)
+
+
+@transaction.atomic
+def _ending_soon_alerts():
+    """5 minutes before cycle end: one-time 'ending_soon' alert per cycle."""
+    horizon = now() + timedelta(minutes=5)
+    for m in Machine.objects.select_for_update().filter(
+            status=Machine.Status.IN_USE, cycle_ends_at__gte=now(), cycle_ends_at__lte=horizon):
+        if not m.current_user_id or not m.cycle_ends_at:
+            continue
+        already = Notification.objects.filter(user_id=m.current_user_id, kind='ending_soon',
+                                              machine=m, created_at__gte=m.cycle_started_at).exists()
+        if already:
+            continue
+        Notification.objects.create(
+            user_id=m.current_user_id, kind='ending_soon', machine=m,
+            message='Your cycle on %s finishes in 5 minutes.' % m.code)
+
+
+@transaction.atomic
+def _penalty_warning_alerts():
+    """5 minutes before the collect deadline: one-time 'penalty_warning' alert."""
+    horizon = now() + timedelta(minutes=5)
+    for m in Machine.objects.select_for_update().filter(
+            status=Machine.Status.FINISHED, collect_deadline__gte=now(),
+            collect_deadline__lte=horizon):
+        if not m.current_user_id or not m.collect_deadline:
+            continue
+        already = Notification.objects.filter(user_id=m.current_user_id, kind='penalty_warning',
+                                              machine=m, created_at__gte=m.cycle_finished_at).exists()
+        if already:
+            continue
+        Notification.objects.create(
+            user_id=m.current_user_id, kind='penalty_warning', machine=m,
+            message='Collect laundry from %s within 5 minutes to avoid the RM 1 late penalty.' % m.code)
 
 
 @transaction.atomic

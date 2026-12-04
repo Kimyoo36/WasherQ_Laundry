@@ -12,6 +12,7 @@ import { useNavigate } from 'react-router-dom';
 import api from '../api';
 import { useAuth } from '../auth';
 import { STATUS_DOTS } from '../components/MachineCard';
+import PricingTriangle from '../components/PricingTriangle';
 import { alpha } from '@mui/material/styles';
 
 // mode: 'login' | 'signup' | 'admin'
@@ -192,6 +193,9 @@ export default function LoginPage({ flash }) {
               </Stack>
             </CardContent>
           </Card>
+          <Box mt={2.5} display={{ xs: 'none', md: 'block' }}>
+            <PricingTriangle compact />
+          </Box>
           <Stack direction="row" spacing={2.5} mt={3} justifyContent={{ xs: 'center', md: 'flex-start' }}>
             <Feature icon={<CheckCircle color="success" />} text="No more wasted trips" />
             <Feature icon={<ReportProblem color="error" />} text="Report faulty machines" />

@@ -16,6 +16,7 @@ import {
 import { Line, Bar, Doughnut } from 'react-chartjs-2';
 import api from '../api';
 import MachineCard, { StatusLegend } from '../components/MachineCard';
+import PricingTriangle from '../components/PricingTriangle';
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement,
   BarElement, ArcElement, ChartTooltip, Legend, Filler);
@@ -40,6 +41,7 @@ export default function AdminDashboard() {
           <Tab label="Penalties" icon={<Warning />} iconPosition="start" />
           <Tab label="Vouchers" icon={<ConfirmationNumber />} iconPosition="start" />
           <Tab label="Faults" icon={<Build />} iconPosition="start" />
+          <Tab label="Holding Basket" icon={<Build />} iconPosition="start" />
           <Tab label="Audit Log" icon={<Undo />} iconPosition="start" />
         </Tabs>
       </Card>
@@ -50,7 +52,8 @@ export default function AdminDashboard() {
       {tab === 4 && <PenaltiesAdmin />}
       {tab === 5 && <VouchersAdmin />}
       {tab === 6 && <FaultsAdmin />}
-      {tab === 7 && <AuditLogTab />}
+      {tab === 7 && <BasketLogTab />}
+      {tab === 8 && <AuditLogTab />}
     </Box>
   );
 }
@@ -114,8 +117,10 @@ function Overview() {
         ))}
       </Grid>
 
+      <Grid container spacing={2} mb={3}>
+        <Grid item xs={12} md={8}>
       {board && (
-        <Card variant="outlined" sx={{ borderRadius: 3, mb: 3 }}>
+        <Card variant="outlined" sx={{ borderRadius: 3, mb: 0 }}>
           <CardContent>
             <Stack direction="row" alignItems="center" spacing={1} mb={1}>
               <Typography fontWeight={700} fontSize={14}>Live machine status</Typography>
@@ -135,6 +140,11 @@ function Overview() {
           </CardContent>
         </Card>
       )}
+        </Grid>
+        <Grid item xs={12} md={4}>
+          <PricingTriangle />
+        </Grid>
+      </Grid>
 
       <Grid container spacing={2}>
         <Grid item xs={12} md={7}>
@@ -639,6 +649,49 @@ function AuditLogTab() {
               <TableCell>{fmtDT(r.timestamp)}</TableCell>
             </TableRow>
           ))}
+        </TableBody>
+      </Table>
+    </TableContainer>
+  );
+}
+
+
+function BasketLogTab() {
+  const [rows, setRows] = useState(null);
+  const load = () => api.get('/basket/').then(({ data }) => setRows(data)).catch(() => setRows([]));
+  useEffect(() => { load(); }, []);
+  if (!rows) return <LinearProgress sx={{ mt: 4 }} />;
+  return (
+    <TableContainer component={Card} variant="outlined" sx={{ borderRadius: 3 }}>
+      <Table size="small">
+        <TableHead>
+          <TableRow>
+            <TableCell>Basket</TableCell><TableCell>Machine</TableCell><TableCell>Student</TableCell>
+            <TableCell>Moved by</TableCell><TableCell>Moved at</TableCell><TableCell>Notes</TableCell>
+            <TableCell>Status</TableCell>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {rows.map((r) => (
+            <TableRow key={r.id}>
+              <TableCell fontWeight={700}>#{r.basket_number}</TableCell>
+              <TableCell>{r.machine || '—'}</TableCell>
+              <TableCell>{r.user}</TableCell>
+              <TableCell>{r.moved_by || '—'}</TableCell>
+              <TableCell>{fmtDT(r.moved_at)}</TableCell>
+              <TableCell sx={{ maxWidth: 200 }}>{r.notes || '—'}</TableCell>
+              <TableCell>
+                {r.claimed_at
+                  ? <Chip size="small" label="Retrieved" color="success" />
+                  : <Chip size="small" label="In basket" color="warning" />}
+              </TableCell>
+            </TableRow>
+          ))}
+          {!rows.length && (
+            <TableRow><TableCell colSpan={7} align="center" color="text.secondary">
+              The holding basket is empty.
+            </TableCell></TableRow>
+          )}
         </TableBody>
       </Table>
     </TableContainer>

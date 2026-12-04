@@ -190,6 +190,12 @@ SHOW_DEMO_ACCOUNTS = os.environ.get('SHOW_DEMO_ACCOUNTS', 'true').lower() == 'tr
 # production — real machines publish MQTT heartbeats and must not be overwritten.
 LAUNDRY_SIMULATION = os.environ.get('LAUNDRY_SIMULATION', 'true').lower() == 'true'
 
+# Web push (Firebase Cloud Messaging / Web Push VAPID). Empty in dev: the
+# frontend falls back to in-app notifications.
+VAPID_PUBLIC_KEY = os.environ.get('VAPID_PUBLIC_KEY', '')
+VAPID_PRIVATE_KEY = os.environ.get('VAPID_PRIVATE_KEY', '')
+VAPID_SUBJECT = os.environ.get('VAPID_SUBJECT', 'mailto:laundry@ukm.edu.my')
+
 LAUNDRY = {
     'HOLD_MINUTES': 15,
     'COLLECT_GRACE_MINUTES': 20,

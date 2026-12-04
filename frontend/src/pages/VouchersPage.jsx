@@ -4,6 +4,7 @@ import {
 } from '@mui/material';
 import { ConfirmationNumber } from '@mui/icons-material';
 import api from '../api';
+import PricingTriangle from '../components/PricingTriangle';
 
 const dt = (iso) => iso ? new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
 
@@ -38,6 +39,10 @@ export default function VouchersPage() {
       <Typography color="text.secondary" mb={2.5}>
         One RM1 voucher is issued automatically on every 10th completed use.
       </Typography>
+
+      <Box mb={3} maxWidth={420}>
+        <PricingTriangle compact />
+      </Box>
 
       <Card variant="outlined" sx={{ borderRadius: 3, mb: 3, bgcolor: '#FAF0D2', border: 0 }}>
         <CardContent>

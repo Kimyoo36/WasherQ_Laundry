@@ -85,16 +85,16 @@ class Command(BaseCommand):
 
         # ---- machines ----
         for i in range(1, 6):
-            Machine.objects.get_or_create(
+            Machine.objects.update_or_create(
                 code=f'W{i}',
                 defaults=dict(machine_type=Machine.Type.WASHER, cycle_minutes=45,
-                              fee_rm=Decimal('3.00'), heartbeat_at=now),
+                              fee_rm=Decimal('5.00'), heartbeat_at=now),
             )
         for i in range(1, 6):
-            Machine.objects.get_or_create(
+            Machine.objects.update_or_create(
                 code=f'D{i}',
                 defaults=dict(machine_type=Machine.Type.DRYER, cycle_minutes=35,
-                              fee_rm=Decimal('2.00'), heartbeat_at=now),
+                              fee_rm=Decimal('6.00'), heartbeat_at=now),
             )
         machines = {m.code: m for m in Machine.objects.all()}
 

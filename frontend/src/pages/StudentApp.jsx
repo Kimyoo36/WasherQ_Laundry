@@ -18,6 +18,9 @@ import HistoryPage from './HistoryPage';
 import VouchersPage from './VouchersPage';
 import ReportFaultPage from './ReportFaultPage';
 import MachineCard, { StatusLegend } from '../components/MachineCard';
+import PricingTriangle from '../components/PricingTriangle';
+import PeakHoursCard from '../components/PeakHoursCard';
+import { ShoppingBasket } from '@mui/icons-material';
 
 
 const TAB_PATHS = {
@@ -77,6 +80,7 @@ function fmtCountdown(iso, nowMs) {
 
 function Board() {
   const { user } = useAuth();
+  const [basketItems, setBasketItems] = useState([]);
   const [data, setData] = useState(null);
   const [filter, setFilter] = useState('all'); // all | washer | dryer | available
   const [nowMs, setNowMs] = useState(Date.now());
@@ -86,6 +90,15 @@ function Board() {
   const [dialog, setDialog] = useState(null); // {type:'your_turn'|'cycle_end', machine}
   const statusSnapshot = useRef({});          // machine code -> status, for change highlight
   const [changedCodes, setChangedCodes] = useState(() => new Set());
+
+  useEffect(() => {
+    api.get('/basket/').then(({ data }) => setBasketItems(data)).catch(() => {});
+  }, []);
+
+  const claimBasketItem = async (id) => {
+    await api.post(`/basket/${id}/claim/`).catch(() => {});
+    setBasketItems(basketItems.filter((i) => i.id !== id));
+  };
 
   const load = async () => {
     try {
@@ -209,11 +222,27 @@ function Board() {
           Unpaid RM1 penalty ({activePenalty.machine_code}) — late collection charge.
         </Alert>
       )}
+      {basketItems.filter((i) => !i.claimed_at).map((i) => (
+        <Alert key={i.id} icon={<ShoppingBasket fontSize="inherit" />} severity="info" sx={{ mb: 2 }}
+          action={
+            <Button color="primary" size="small" variant="contained"
+              onClick={() => claimBasketItem(i.id)}>
+              I retrieved it
+            </Button>
+          }>
+          Your laundry from <b>{i.machine}</b> was moved to <b>Holding Basket #{i.basket_number}</b>
+          {i.notes ? ` (${i.notes})` : ''} — collect it from the counter.
+        </Alert>
+      ))}
       {data.my_queues.map((q) => (
         <Alert key={q.id} icon={<Timer fontSize="inherit" />} severity="info" sx={{ mb: 2 }}>
           You're #{q.position} in the {q.machine_type} queue{q.notified ? ' — your turn!' : ''}.
         </Alert>
       ))}
+
+      <Box sx={{ display: 'flex', gap: 2.5, alignItems: 'flex-start',
+        flexDirection: { xs: 'column', lg: 'row' } }}>
+      <Box sx={{ flexGrow: 1, minWidth: 0 }}>
 
       {/* summary + filter chips + legend */}
       <Stack direction="row" alignItems="center" justifyContent="space-between"
@@ -285,6 +314,29 @@ function Board() {
         </CardContent>
       </Card>
 
+      </Box>{/* end left column */}
+
+      {/* pricing companion: sticky on desktop, stacked on mobile */}
+      <Box sx={{
+        width: { lg: 300 }, flexShrink: 0,
+        position: { lg: 'sticky' }, top: { lg: 90 },
+        display: { xs: 'none', lg: 'block' },
+      }}>
+        <PricingTriangle />
+        <Box mt={2} display={{ xs: 'none', lg: 'block' }}>
+          <PeakHoursCard />
+        </Box>
+      </Box>
+      </Box>{/* end two-column layout */}
+
+      {/* mobile: pricing + peak hours stack below the grid */}
+      <Box display={{ xs: 'block', lg: 'none' }} mt={2}>
+        <PricingTriangle compact />
+        <Box mt={2}>
+          <PeakHoursCard compact />
+        </Box>
+      </Box>
+
       <PaymentDialog machine={payMachine} onClose={() => setPayMachine(null)}
         onDone={(msg, sev) => { setPayMachine(null); setToast({ severity: sev || 'success', msg }); load(); }} />
       <Snackbar open={!!toast} autoHideDuration={5000} onClose={() => setToast(null)}
@@ -317,7 +369,14 @@ function Board() {
 function PaymentDialog({ machine, onClose, onDone }) {
   const [useVoucher, setUseVoucher] = useState(false);
   const [method, setMethod] = useState('fpx');
-  useEffect(() => { setUseVoucher(false); }, [machine]);
+  const [combo, setCombo] = useState(false);
+  const [wallet, setWallet] = useState(null);
+  useEffect(() => { setUseVoucher(false); setCombo(false); }, [machine]);
+  useEffect(() => {
+    if (machine) {
+      api.get('/me/wallet/').then(({ data }) => setWallet(data)).catch(() => {});
+    }
+  }, [machine]);
   const [busy, setBusy] = useState(false);
   const [hasVoucher, setHasVoucher] = useState(0);
 
@@ -333,7 +392,10 @@ function PaymentDialog({ machine, onClose, onDone }) {
   const pay = async (fail) => {
     setBusy(true);
     try {
-      const { data } = await api.post(`/machines/${machine.id}/pay/`, { method, use_voucher: useVoucher && hasVoucher > 0, fail });
+      const { data } = await api.post(`/machines/${machine.id}/pay/`, {
+        method, use_voucher: useVoucher && hasVoucher > 0, fail,
+        combo_dryer: combo && machine.machine_type === 'washer',
+      });
       onDone(`Payment successful — ${machine.name} started. Reference ${data.payment.reference}.`, 'success');
     } catch (e) {
       onDone(e?.response?.data?.detail || 'Payment failed.', 'error');
@@ -356,11 +418,26 @@ function PaymentDialog({ machine, onClose, onDone }) {
           <FormControl fullWidth size="small">
             <InputLabel>Payment method</InputLabel>
             <Select value={method} label="Payment method" onChange={(e) => setMethod(e.target.value)}>
+              <MenuItem value="wallet">
+                Campus Wallet {wallet ? `(RM ${Number(wallet.balance).toFixed(2)})` : ''}
+              </MenuItem>
               <MenuItem value="fpx">FPX Online Banking</MenuItem>
               <MenuItem value="ewallet">e-Wallet (Touch 'n Go / GrabPay)</MenuItem>
               <MenuItem value="card">Debit / Credit card</MenuItem>
             </Select>
           </FormControl>
+          {machine.machine_type === 'washer' && (
+            <FormControlLabel control={
+              <Checkbox checked={combo} onChange={(e) => setCombo(e.target.checked)} />
+            } label={
+              <Typography variant="body2">
+                Auto-queue for a Dryer (Wash + Dry Combo)
+                <Typography variant="caption" color="text.secondary" display="block">
+                  We hold a dryer for you about 10 minutes before the wash ends — no re-queuing.
+                </Typography>
+              </Typography>
+            } />
+          )}
           {hasVoucher > 0 && (
             <FormControlLabel control={<Checkbox checked={useVoucher}
               onChange={(e) => setUseVoucher(e.target.checked)} />} 

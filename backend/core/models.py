@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.db import models
 from django.contrib.auth.models import AbstractUser
 import secrets
@@ -29,6 +31,7 @@ class User(AbstractUser):
     failed_attempts = models.PositiveIntegerField(default=0)
     locked_until = models.DateTimeField(null=True, blank=True)
     uses_count = models.PositiveIntegerField(default=0)  # completed cycles
+    wallet_balance = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal("0.00"))
 
     def is_locked(self):
         return bool(self.locked_until and self.locked_until > timezone_now())
@@ -90,7 +93,9 @@ class Machine(models.Model):
     machine_type = models.CharField(max_length=10, choices=Type.choices)
     status = models.CharField(max_length=15, choices=Status.choices, default=Status.AVAILABLE)
     cycle_minutes = models.PositiveIntegerField(default=45)
-    fee_rm = models.DecimalField(max_digits=5, decimal_places=2, default=3.00)
+    fee_rm = models.DecimalField(
+        max_digits=5, decimal_places=2, default=Decimal("5.00"),
+        help_text="Washers RM 5, dryers RM 6 (seed/migration keeps these in sync)")
     current_user = models.ForeignKey("User", null=True, blank=True, on_delete=models.SET_NULL, related_name="active_machines")
     hold_expires_at = models.DateTimeField(null=True, blank=True)
     cycle_started_at = models.DateTimeField(null=True, blank=True)
@@ -132,6 +137,7 @@ class UsageRecord(models.Model):
     collected_at = models.DateTimeField(null=True, blank=True)
     fee_rm = models.DecimalField(max_digits=5, decimal_places=2)
     voucher_applied = models.BooleanField(default=False)
+    combo_dryer = models.BooleanField(default=False)  # auto-queue for a dryer when the wash ends
 
     class Meta:
         ordering = ["-started_at"]
@@ -234,6 +240,51 @@ class Notification(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class WalletTransaction(models.Model):
+    class Kind(models.TextChoices):
+        TOPUP = "topup", "Top-up"
+        PAYMENT = "payment", "Payment"
+        PENALTY = "penalty", "Penalty"
+        REFUND = "refund", "Refund"
+
+    user = models.ForeignKey("User", on_delete=models.CASCADE, related_name="wallet_transactions")
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    amount_rm = models.DecimalField(max_digits=6, decimal_places=2)
+    balance_after = models.DecimalField(max_digits=6, decimal_places=2)
+    reference = models.CharField(max_length=40, blank=True)  # payment/usage link
+    notes = models.CharField(max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
+class PushSubscription(models.Model):
+    user = models.ForeignKey("User", on_delete=models.CASCADE, related_name="push_subscriptions")
+    endpoint = models.URLField(max_length=500, unique=True)
+    p256dh = models.CharField(max_length=200, blank=True)
+    auth = models.CharField(max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class HoldingBasketItem(models.Model):
+    """Laundry moved out of an overdue FINISHED machine by the crew so the
+    machine can return to service instead of blocking the room forever."""
+    machine = models.ForeignKey("Machine", on_delete=models.SET_NULL, null=True)
+    usage = models.ForeignKey("UsageRecord", on_delete=models.SET_NULL, null=True)
+    user = models.ForeignKey("User", on_delete=models.CASCADE, related_name="basket_items")
+    basket_number = models.PositiveIntegerField()
+    moved_by = models.ForeignKey("User", null=True, blank=True, on_delete=models.SET_NULL,
+                                 related_name="basket_moves")
+    moved_at = models.DateTimeField(auto_now_add=True)
+    notes = models.CharField(max_length=250, blank=True)
+    photo = models.CharField(max_length=500, blank=True)
+    claimed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-moved_at"]
 
 
 class AuditLog(models.Model):

@@ -4,6 +4,7 @@ import {
   TableHead, TableRow, Chip, Box, Alert, Stack,
 } from '@mui/material';
 import api from '../api';
+import PricingTriangle from '../components/PricingTriangle';
 
 const rm = (v) => `RM${Number(v).toFixed(2)}`;
 
@@ -51,6 +52,10 @@ export default function HistoryPage() {
           Unpaid RM1 penalty ({p.machine_code}, {dt(p.charged_at)}) — pay to keep your account clear.
         </Alert>
       ))}
+
+      <Box mb={2} maxWidth={420}>
+        <PricingTriangle compact />
+      </Box>
 
       <TableContainer component={Card} variant="outlined" sx={{ borderRadius: 3, mb: 2 }}>
         <Table size="small">

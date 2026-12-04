@@ -28,7 +28,8 @@ from rest_framework.views import APIView
 
 from .models import (
     User, Machine, QueueEntry, UsageRecord, Payment, Penalty, Voucher,
-    FaultReport, LoginActivity, AuditLog, Notification,
+    FaultReport, LoginActivity, AuditLog, Notification, WalletTransaction,
+    PushSubscription, HoldingBasketItem,
 )
 from .serializers import (
     UserSerializer, RegisterSerializer, MachineSerializer, QueueSerializer,
@@ -311,6 +312,7 @@ def pay(request, pk):
     method = request.data.get('method', 'fpx')
     if method not in Payment.Method.values:
         return Response({'detail': 'Unsupported payment method.'}, 400)
+    combo_dryer = bool(request.data.get('combo_dryer')) and Machine.objects.get(pk=pk).machine_type == 'washer'
     use_voucher = bool(request.data.get('use_voucher'))
     fail = request.data.get('fail') is True  # sandbox: simulate a declined payment
 
@@ -330,11 +332,23 @@ def pay(request, pk):
                     return Response({'detail': 'No voucher available.'}, 400)
                 amount = max(Decimal('0.00'), m.fee_rm - Decimal('1.00'))
 
+            if method == 'wallet':
+                me = User.objects.select_for_update().get(pk=me.pk)
+                if (me.wallet_balance or Decimal('0.00')) < amount:
+                    return Response({'detail': 'Insufficient wallet balance. Top up first.'}, 402)
+
             payment = Payment.objects.create(
                 user=me, method=method, amount_rm=amount,
                 status=Payment.Status.FAILED if fail else Payment.Status.SUCCESS,
                 purpose='wash_fee',
             )
+            if method == 'wallet' and not fail:
+                me.wallet_balance = me.wallet_balance - amount
+                me.save(update_fields=['wallet_balance'])
+                WalletTransaction.objects.create(
+                    user=me, kind=WalletTransaction.Kind.PAYMENT, amount_rm=-amount,
+                    balance_after=me.wallet_balance, reference=payment.reference,
+                    notes='Wash fee %s' % m.code)
             if fail:
                 return Response({'detail': 'Payment was declined by the gateway. '
                                            'Your hold is still active — try again.',
@@ -342,7 +356,7 @@ def pay(request, pk):
 
             usage = UsageRecord.objects.create(
                 user=me, machine=m, started_at=timezone.now(),
-                fee_rm=amount, voucher_applied=bool(voucher),
+                fee_rm=amount, voucher_applied=bool(voucher), combo_dryer=combo_dryer,
             )
             # keep the payment amount consistent with the discount
             payment.amount_rm = amount
@@ -525,9 +539,11 @@ class ReportFaultView(generics.CreateAPIView):
     serializer_class = FaultSerializer
 
     def perform_create(self, serializer):
-        serializer.save(reported_by=self.request.user)
-        audit(self.request.user, 'report_fault',
-              serializer.instance.machine.code, serializer.instance.description[:120])
+        f = serializer.save(reported_by=self.request.user)
+        audit(self.request.user, 'report_fault', f.machine.code, f.description[:120])
+        if f.kind == FaultReport.Kind.FAULTY and f.machine.status == Machine.Status.IN_USE:
+            # the student's cycle is interrupted: refund it automatically
+            engine.refund_faulted_cycle(f.machine, actor=self.request.user)
 
 
 # ---------------------------------------------------------------- crew
@@ -909,3 +925,191 @@ def crew_list(request):
     if request.user.role != User.Role.OWNER:
         return Response({'detail': 'Owner access only.'}, 403)
     return Response(UserSerializer(User.objects.filter(role=User.Role.CREW), many=True).data)
+
+
+# ---------------------------------------------------------------- wallet
+
+class WalletSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = WalletTransaction
+        fields = ['id', 'kind', 'amount_rm', 'balance_after', 'reference', 'notes', 'created_at']
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def wallet_view(request):
+    me = request.user
+    return Response({
+        'balance': me.wallet_balance,
+        'transactions': WalletSerializer(
+            WalletTransaction.objects.filter(user=me)[:20], many=True).data,
+    })
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated, NotSuspended])
+def wallet_topup(request):
+    amount = request.data.get('amount')
+    try:
+        amount = Decimal(str(amount))
+    except Exception:
+        return Response({'detail': 'Invalid amount.'}, 400)
+    if amount not in (Decimal('10.00'), Decimal('20.00'), Decimal('50.00')):
+        return Response({'detail': 'Top-up must be RM 10, RM 20 or RM 50.'}, 400)
+    with transaction.atomic():
+        me = User.objects.select_for_update().get(pk=request.user.pk)
+        me.wallet_balance = (me.wallet_balance or Decimal('0.00')) + amount
+        me.save(update_fields=['wallet_balance'])
+        WalletTransaction.objects.create(
+            user=me, kind=WalletTransaction.Kind.TOPUP, amount_rm=amount,
+            balance_after=me.wallet_balance, notes='Campus wallet top-up')
+    return Response({'balance': me.wallet_balance})
+
+
+# ---------------------------------------------------------------- push
+
+@api_view(['POST', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def push_subscription(request):
+    if request.method == 'DELETE':
+        endpoint = request.data.get('endpoint')
+        PushSubscription.objects.filter(user=request.user, endpoint=endpoint).delete()
+        return Response({'detail': 'Unsubscribed.'})
+    endpoint = request.data.get('endpoint')
+    if not endpoint:
+        return Response({'detail': 'endpoint required.'}, 400)
+    keys = request.data.get('keys') or {}
+    PushSubscription.objects.update_or_create(
+        endpoint=endpoint,
+        defaults={'user': request.user, 'p256dh': keys.get('p256dh', ''),
+                  'auth': keys.get('auth', '')})
+    return Response({'detail': 'Subscribed.'}, status=201)
+
+
+# ---------------------------------------------------------------- holding basket
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
+def basket_view(request):
+    me = request.user
+    if request.method == 'GET':
+        if me.role == User.Role.STUDENT:
+            items = HoldingBasketItem.objects.filter(user=me, claimed_at__isnull=True)
+        else:
+            items = HoldingBasketItem.objects.select_related('machine', 'user', 'moved_by')[:100]
+        data = []
+        for it in items:
+            data.append({
+                'id': it.id, 'basket_number': it.basket_number,
+                'machine': it.machine.code if it.machine else None,
+                'user': it.user.username, 'notes': it.notes,
+                'moved_at': it.moved_at, 'moved_by': it.moved_by.username if it.moved_by else None,
+                'claimed_at': it.claimed_at,
+            })
+        return Response(data)
+
+    # POST: move an overdue FINISHED machine's laundry to a holding basket
+    if me.role not in (User.Role.CREW, User.Role.OWNER):
+        return Response({'detail': 'Crew access only.'}, 403)
+    machine_id = request.data.get('machine_id')
+    basket_number = request.data.get('basket_number')
+    notes = request.data.get('notes', '')
+    try:
+        basket_number = int(basket_number)
+    except (TypeError, ValueError):
+        return Response({'detail': 'basket_number is required.'}, 400)
+    with transaction.atomic():
+        m = Machine.objects.select_for_update().get(pk=machine_id)
+        if m.status != Machine.Status.FINISHED:
+            return Response({'detail': 'Only finished machines can be moved.'}, 409)
+        if not m.collect_deadline or m.collect_deadline > timezone.now():
+            return Response({'detail': 'The 20-minute grace period has not passed yet.'}, 409)
+        usage = UsageRecord.objects.filter(machine=m, user_id=m.current_user_id,
+                                           ended_at__isnull=False).order_by('-ended_at').first()
+        item = HoldingBasketItem.objects.create(
+            machine=m, usage=usage, user_id=m.current_user_id,
+            basket_number=basket_number, moved_by=me, notes=notes)
+        if usage:
+            usage.collected_at = timezone.now()
+            usage.save(update_fields=['collected_at'])
+        Notification.objects.create(
+            user_id=m.current_user_id, kind='basket_moved', machine=m,
+            message='Your laundry from %s was moved to Holding Basket #%d. Collect it from the counter.'
+                    % (m.code, basket_number))
+        AuditLog.objects.create(actor=me, action='move_to_basket', target=m.code,
+                                details='basket #%d%s' % (basket_number, (' — ' + notes) if notes else ''))
+        m.status = Machine.Status.AVAILABLE
+        m.current_user = None
+        m.cycle_finished_at = None
+        m.collect_deadline = None
+        m.save(update_fields=['status', 'current_user', 'cycle_finished_at',
+                              'collect_deadline', 'updated_at'])
+    engine._assign_free_machines()
+    return Response({'detail': 'Moved to basket #%d.' % basket_number, 'item_id': item.id}, 201)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def basket_claim(request, pk):
+    item = HoldingBasketItem.objects.filter(pk=pk, user=request.user).first()
+    if not item:
+        return Response({'detail': 'Basket item not found.'}, 404)
+    if item.claimed_at:
+        return Response({'detail': 'Already claimed.'}, 409)
+    item.claimed_at = timezone.now()
+    item.save(update_fields=['claimed_at'])
+    return Response({'detail': 'Marked as retrieved. Thanks!'})
+
+
+# ---------------------------------------------------------------- peak hours
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def peak_hours(request):
+    """Average machine occupancy by hour of day (weekday vs weekend),
+    computed from UsageRecord history. Public: helps before login too."""
+    from datetime import timedelta
+
+    days = 14
+    since = timezone.localtime() - timedelta(days=days)
+    qs = UsageRecord.objects.filter(started_at__gte=since)
+    machines_total = Machine.objects.count() or 10
+
+    weekday_hours, weekend_hours = {}, {}
+    for u in qs:
+        local = timezone.localtime(u.started_at)
+        d = weekend_hours if local.weekday() >= 5 else weekday_hours
+        d.setdefault(local.hour, 0)
+        d[local.hour] += 1
+
+    n_weekdays = max(1, sum(1 for i in range(days)
+                            if (timezone.localtime() - timedelta(days=i)).weekday() < 5))
+    n_weekends = max(1, days - n_weekdays)
+
+    labels, weekday_pct, weekend_pct = [], [], []
+    for h in range(8, 23):
+        labels.append('%02d:00' % h)
+        # average uses per open hour / machine count -> occupancy approximation
+        wd = weekday_hours.get(h, 0) / n_weekdays
+        we = weekend_hours.get(h, 0) / n_weekends
+        weekday_pct.append(round(min(100, wd / machines_total * 100), 1))
+        weekend_pct.append(round(min(100, we / machines_total * 100), 1))
+
+    today_weekend = timezone.localtime().weekday() >= 5
+    today = weekend_pct if today_weekend else weekday_pct
+    quiet = [labels[i] for i, v in enumerate(today) if v <= 15] or \
+            [labels[min(range(len(today)), key=lambda i: today[i])]]
+    return Response({
+        'labels': labels, 'weekday': weekday_pct, 'weekend': weekend_pct,
+        'is_weekend': today_weekend,
+        'quietest_hours': quiet[:3],
+        'peak_hour': labels[max(range(len(today)), key=lambda i: today[i])] if any(today) else None,
+    })
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def push_key(request):
+    """Public VAPID key for web-push subscription. Empty in dev -> the client
+    falls back to in-app notifications."""
+    return Response({'public_key': getattr(settings, 'VAPID_PUBLIC_KEY', '')})

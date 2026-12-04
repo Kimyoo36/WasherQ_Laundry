@@ -4,7 +4,7 @@ import {
   DialogTitle, DialogContent, DialogActions, TextField, Snackbar, Table,
   TableBody, TableCell, TableContainer, TableHead, TableRow, LinearProgress,
 } from '@mui/material';
-import { Build, WifiOff, CheckCircle, Engineering } from '@mui/icons-material';
+import { Build, WifiOff, CheckCircle, Engineering, ShoppingBasket } from '@mui/icons-material';
 import api from '../api';
 
 const fmtDT = (iso) => iso ? new Date(iso).toLocaleString([], {
@@ -13,13 +13,35 @@ const fmtDT = (iso) => iso ? new Date(iso).toLocaleString([], {
 
 export default function CrewTasks() {
   const [data, setData] = useState(null);
+  const [board, setBoard] = useState(null);
   const [msg, setMsg] = useState('');
   const [msgSeverity, setMsgSeverity] = useState('success');
   const [update, setUpdate] = useState(null); // fault being updated
   const [notes, setNotes] = useState('');
+  const [basket, setBasket] = useState({ machine: null, basketNumber: '', notes: '' });
 
   const load = () => api.get('/crew/tasks/').then(({ data }) => setData(data)).catch(() => setData({ tasks: [], resolved: [], offline: [] }));
-  useEffect(() => { load(); }, []);
+  const loadBoard = () => api.get('/board/').then(({ data }) => setBoard(data)).catch(() => {});
+  useEffect(() => { load(); loadBoard(); const p = setInterval(loadBoard, 8000); return () => clearInterval(p); }, []);
+
+  const overdueFinished = (board?.machines || []).filter((m) =>
+    m.status === 'finished' && m.collect_deadline &&
+    new Date(m.collect_deadline) < new Date());
+
+  const moveToBasket = async () => {
+    try {
+      await api.post('/basket/', {
+        machine_id: basket.machine.id, basket_number: basket.basketNumber, notes: basket.notes,
+      });
+      setMsg(`Laundry from ${basket.machine.code} moved to basket #${basket.basketNumber}.`);
+      setMsgSeverity('success');
+      setBasket({ machine: null, basketNumber: '', notes: '' });
+    } catch (e) {
+      setMsg(e?.response?.data?.detail || 'Could not move to basket.');
+      setMsgSeverity('error');
+    }
+    load(); loadBoard();
+  };
 
   if (!data) return <LinearProgress sx={{ mt: 4 }} />;
 
@@ -72,7 +94,34 @@ export default function CrewTasks() {
       )}
 
       <Stack spacing={1.5}>
-        {data.tasks.map((f) => (
+        {/* unattended laundry: overdue finished machines */}
+      {overdueFinished.length > 0 && (
+        <Card variant="outlined" sx={{ borderRadius: 3, mb: 2.5, border: 1, borderColor: 'warning.light' }}>
+          <CardContent>
+            <Stack direction="row" alignItems="center" spacing={1} mb={1}>
+              <ShoppingBasket color="warning" fontSize="small" />
+              <Typography fontWeight={700} fontSize={15}>Unattended laundry — move to holding basket</Typography>
+            </Stack>
+            <Stack spacing={1}>
+              {overdueFinished.map((m) => (
+                <Stack key={m.code} direction="row" spacing={1.5} alignItems="center"
+                  sx={{ py: 0.75, borderBottom: '1px solid', borderColor: 'divider' }}>
+                  <Chip label={m.code} size="small" color="warning" sx={{ fontWeight: 700 }} />
+                  <Typography variant="body2" sx={{ flexGrow: 1 }}>
+                    finished {m.collect_deadline ? 'overdue' : ''} — grace period passed
+                  </Typography>
+                  <Button size="small" variant="contained" color="warning"
+                    onClick={() => setBasket({ machine: m, basketNumber: '', notes: '' })}>
+                    Move to basket
+                  </Button>
+                </Stack>
+              ))}
+            </Stack>
+          </CardContent>
+        </Card>
+      )}
+
+      {data.tasks.map((f) => (
           <Card key={f.id} variant="outlined" sx={{ borderRadius: 3 }}>
             <CardContent sx={{ py: 2, '&:last-child': { pb: 2 } }}>
               <Stack direction="row" alignItems="center" spacing={1.5} flexWrap="wrap" useFlexGap>
@@ -133,6 +182,27 @@ export default function CrewTasks() {
           </TableContainer>
         </Box>
       )}
+
+      {/* move-to-basket dialog */}
+      <Dialog open={!!basket.machine} onClose={() => setBasket({ machine: null, basketNumber: '', notes: '' })}
+        maxWidth="xs" fullWidth>
+        <DialogTitle>Move {basket.machine?.code} laundry to basket</DialogTitle>
+        <DialogContent sx={{ pt: 2 }}>
+          <TextField label="Basket number" type="number" fullWidth
+            value={basket.basketNumber}
+            onChange={(e) => setBasket({ ...basket, basketNumber: e.target.value })}
+            sx={{ mb: 2 }} />
+          <TextField label="Notes (optional)" fullWidth multiline rows={2}
+            value={basket.notes}
+            onChange={(e) => setBasket({ ...basket, notes: e.target.value })}
+            helperText="e.g. one towel + university jacket" />
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <Button onClick={() => setBasket({ machine: null, basketNumber: '', notes: '' })}>Cancel</Button>
+          <Button variant="contained" color="warning" disabled={!basket.basketNumber}
+            onClick={moveToBasket}>Move to basket</Button>
+        </DialogActions>
+      </Dialog>
 
       {/* update dialog */}
       <Dialog open={!!update} onClose={() => setUpdate(null)} maxWidth="xs" fullWidth>

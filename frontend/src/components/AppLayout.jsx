@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth';
 import api from '../api';
+import PushToggle from './PushToggle';
 
 const IDLE_LIMIT_MS = 30 * 60 * 1000;      // auto logout after 30 min
 const IDLE_WARN_MS = 28 * 60 * 1000;       // warn at 28 min
@@ -118,6 +119,11 @@ export default function AppLayout({ dark, onToggleDark, children }) {
               <Typography variant="button" sx={{ display: { xs: 'none', sm: 'inline' } }}>Logout</Typography>
             </Button>
           </Tooltip>
+          {user?.role === 'student' && (
+            <Box sx={{ display: { xs: 'none', sm: 'flex' }, alignItems: 'center' }}>
+              <PushToggle />
+            </Box>
+          )}
           <Tooltip title={dark ? 'Light mode' : 'Dark mode'}>
             <IconButton onClick={onToggleDark} aria-label="toggle dark mode" sx={{ flexShrink: 0 }}>
               {dark ? <LightModeIcon /> : <DarkModeIcon />}

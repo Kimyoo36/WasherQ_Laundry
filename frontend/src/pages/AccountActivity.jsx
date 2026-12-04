@@ -6,6 +6,7 @@ import {
   AccountCircle, ReceiptLong, Autorenew, CheckCircle, Timer,
 } from '@mui/icons-material';
 import api from '../api';
+import WalletPanel from '../components/WalletPanel';
 import { useAuth } from '../auth';
 
 const dt = (iso) => iso ? new Date(iso).toLocaleString([], {
@@ -58,6 +59,10 @@ export default function AccountActivity() {
       <Typography color="text.secondary" mb={2.5}>
         Your transactions and profile.
       </Typography>
+
+      <Box mb={2.5}>
+        <WalletPanel />
+      </Box>
 
       {/* Track Transactions */}
       <Card variant="outlined" sx={{ borderRadius: 3, mb: 2.5 }}>
