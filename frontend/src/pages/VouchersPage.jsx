@@ -23,8 +23,12 @@ export default function VouchersPage() {
   const progress = 10 - usesToNext;
 
   const claim = async (v) => {
-    await api.post(`/vouchers/${v.id}/claim/`).catch(() => {});
-    setMsg('Voucher claimed — it will be applied to your next wash.');
+    try {
+      await api.post(`/vouchers/${v.id}/claim/`);
+      setMsg('Voucher claimed — it will be applied to your next wash.');
+    } catch (e) {
+      setMsg(e?.response?.data?.detail || 'Could not claim the voucher.');
+    }
     load();
   };
 

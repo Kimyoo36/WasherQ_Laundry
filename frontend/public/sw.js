@@ -1,19 +1,19 @@
 /* Online Laundry UKM — service worker.
-   Strategy: app shell + static assets from cache, API always network-first
-   (live machine status must never be stale). No caching of /api. */
+   Strategy:
+   - Navigations (index.html): network-first, cached fallback when offline.
+   - /assets/* (content-hashed): cache-first, immutable.
+   - /api/*: network only, never cached (live status + auth).
+   - Django /admin/ and /static/: never touched by this worker.
+   After a deploy the fresh index.html immediately wins, so hashed asset
+   references stay valid — no manual cache-version bumping needed. */
 
-const CACHE = 'ukm-laundry-v2';
-const PRECACHE = [
-  '/',
-  '/index.html',
-  '/manifest.webmanifest',
-  '/icons/icon-192.png',
-  '/icons/icon-512.png',
-];
+const CACHE = 'ukm-laundry-v3';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)).then(() => self.skipWaiting())
+    caches.open(CACHE)
+      .then((cache) => cache.addAll(['/manifest.webmanifest', '/icons/icon-192.png']))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -28,35 +28,57 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET') return;
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/admin/')
+      || url.pathname.startsWith('/static/')) return;
 
-  // API: network-first, never cached (live status + auth)
-  if (url.pathname.startsWith('/api/')) {
-    event.respondWith(fetch(event.request).catch(() =>
-      new Response(JSON.stringify({ detail: 'offline' }), {
-        status: 503, headers: { 'Content-Type': 'application/json' },
-      })
-    ));
+  // SPA navigation: network-first, offline fallback to cached shell
+  if (event.request.mode === 'navigate' || event.request.destination === 'document') {
+    event.respondWith(
+      fetch(event.request).then((resp) => {
+        const copy = resp.clone();
+        caches.open(CACHE).then((c) => c.put('/index.html', copy));
+        return resp;
+      }).catch(() => caches.match('/index.html').then((c) => c ||
+        new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } })))
+    );
     return;
   }
 
-  // everything else (built assets are content-hashed): cache-first
+  // hashed build assets: cache-first
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      caches.match(event.request).then((cached) => cached || fetch(event.request).then((resp) => {
+        const copy = resp.clone();
+        caches.open(CACHE).then((c) => c.put(event.request, copy));
+        return resp;
+      }))
+    );
+    return;
+  }
+
+  // everything else (icons, manifest, poster): stale-while-revalidate
   event.respondWith(
-    caches.match(event.request).then((cached) =>
-      cached || fetch(event.request).then((resp) => {
-        if (resp.ok && url.origin === self.location.origin) {
+    caches.match(event.request).then((cached) => {
+      const fresh = fetch(event.request).then((resp) => {
+        if (resp.ok) {
           const copy = resp.clone();
-          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+          caches.open(CACHE).then((c) => c.put(event.request, copy));
         }
         return resp;
-      }).catch(() => cached)
-    )
+      }).catch(() => cached);
+      return cached || fresh;
+    })
   );
 });
 
 /* Web push (Firebase Cloud Messaging delivers via this handler in production) */
 self.addEventListener('push', (event) => {
-  let data = {};
-  try { data = event.data.json(); } catch { data = { title: 'Laundry UKM', body: event.data.text() }; }
+  let data = { title: 'Laundry UKM' };
+  if (event.data) {
+    try { data = event.data.json(); }
+    catch { try { data.body = event.data.text(); } catch { /* empty payload */ } }
+  }
   event.waitUntil(self.registration.showNotification(data.title || 'Laundry UKM', {
     body: data.body || '',
     icon: '/icons/icon-192.png',

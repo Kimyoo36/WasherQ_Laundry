@@ -72,12 +72,13 @@ export default function AccountActivity() {
 
           {active.map((u) => {
             const live = machines[u.machine] || null;
+            const verb = live && live.machine_type === 'dryer' ? 'Dry' : 'Wash';
             const left = live && live.cycle_ends_at
               ? `${Math.max(0, Math.ceil((new Date(live.cycle_ends_at) - Date.now()) / 60000))}m left`
               : 'running';
             return (
               <TransactionRow key={u.id} code={u.machine_code}
-                title={`${u.machine_code || (live ? live.code : '—')} — Wash (In Progress)`}
+                title={`${u.machine_code || (live ? live.code : '—')} — ${verb} (In Progress)`}
                 sub={`Started ${dt(u.started_at)} · RM${Number(u.fee_rm).toFixed(2)}`}
                 color="#6A1B9A" icon={<Autorenew fontSize="small" />}
                 right={<Chip size="small" label={left} color="secondary" variant="outlined" />} />
@@ -86,7 +87,7 @@ export default function AccountActivity() {
 
           {past.map((u) => (
             <TransactionRow key={u.id} code={u.machine_code}
-              title={`${u.machine_code || '—'} — Washer — (Completed)`}
+              title={`${u.machine_code || '—'} — ${u.machine_code && u.machine_code.startsWith('D') ? 'Dryer' : 'Washer'} — (Completed)`}
               sub={`${dt(u.started_at)} → ${dt(u.ended_at)} · collected ${u.collected_at ? dt(u.collected_at) : 'pending'}`}
               color="#2E7D32" icon={<CheckCircle fontSize="small" />}
               right={<Chip size="small" label={`RM${Number(u.fee_rm).toFixed(2)}`} variant="outlined" />} />

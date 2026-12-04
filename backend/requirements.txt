@@ -1,0 +1,6 @@
+Django==6.1.4
+djangorestframework==3.18.3
+django-cors-headers==6.0.0
+gunicorn==23.0.0
+# MySQL driver for production (optional in dev):
+# mysqlclient==2.2.7

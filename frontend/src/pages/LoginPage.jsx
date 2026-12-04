@@ -62,11 +62,11 @@ export default function LoginPage({ flash }) {
     const f = signupForm;
     if (!f.first_name.trim()) errs.first_name = 'Full name is required.';
     if (!f.matric_number.trim()) errs.matric_number = 'Matric number is required.';
-    else if (!/^A\d{5}$/i.test(f.matric_number.trim()))
-      errs.matric_number = 'Matric number looks like A12345.';
+    else if (!/^A\d{6}$/i.test(f.matric_number.trim()))
+      errs.matric_number = 'Matric number looks like A187001.';
     if (!f.email.trim()) errs.email = 'UKM email is required.';
-    else if (!/^[^@\s]+@(student\.)?ukm\.edu\.my$/i.test(f.email.trim()))
-      errs.email = 'Use your UKM email (@ukm.edu.my or @student.ukm.edu.my).';
+    else if (!/^[^@\s]+@(ukm|student\.ukm|siswa\.ukm)\.edu\.my$/i.test(f.email.trim()))
+      errs.email = 'Use your UKM email (@ukm.edu.my, @student.ukm.edu.my or @siswa.ukm.edu.my).';
     if (!/^01\d{8,9}$/.test(f.phone.trim())) errs.phone = 'Malaysian mobile number, e.g. 0112345678.';
     if (!f.password) errs.password = 'Password is required.';
     else if (f.password.length < 8) errs.password = 'At least 8 characters.';
@@ -169,9 +169,9 @@ export default function LoginPage({ flash }) {
                 <Typography fontWeight={700} fontSize={15}>Live room preview</Typography>
               </Stack>
               <Stack direction="row" spacing={2} mb={2.5}>
-                <PreviewStat icon={<Dry />} label="Washers"
+                <PreviewStat icon={<LocalLaundryService />} label="Washers"
                   value={preview ? `${preview.washers_available} / ${preview.washers}` : '—'} />
-                <PreviewStat icon={<LocalLaundryService />} label="Dryers"
+                <PreviewStat icon={<Dry />} label="Dryers"
                   value={preview ? `${preview.dryers_available} / ${preview.dryers}` : '—'} />
               </Stack>
               {preview?.machines && (
@@ -259,7 +259,7 @@ export default function LoginPage({ flash }) {
                   error={!!fieldErrors.first_name} helperText={fieldErrors.first_name}
                   onChange={(e) => setSignupForm({ ...signupForm, first_name: e.target.value })} />
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                  <TextField label="Matric Number" placeholder="A12345" fullWidth
+                  <TextField label="Matric Number" placeholder="A187001" fullWidth
                     value={signupForm.matric_number}
                     error={!!fieldErrors.matric_number} helperText={fieldErrors.matric_number}
                     onChange={(e) => setSignupForm({ ...signupForm, matric_number: e.target.value })} />

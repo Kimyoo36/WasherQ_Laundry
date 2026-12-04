@@ -7,7 +7,7 @@ import DarkModeIcon from '@mui/icons-material/DarkMode';
 import LightModeIcon from '@mui/icons-material/LightMode';
 import LogoutIcon from '@mui/icons-material/Logout';
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth';
 import api from '../api';
 
@@ -70,6 +70,18 @@ export default function AppLayout({ dark, onToggleDark, children }) {
 
   const initials = (user?.first_name || user?.username || '?').slice(0, 1).toUpperCase();
 
+  const NAV = {
+    student: [
+      ['/student/status', 'Machines'], ['/student/history', 'History'],
+      ['/student/vouchers', 'Vouchers'], ['/student/report', 'Report'],
+      ['/student/account', 'Account'],
+    ],
+    owner: [['/admin/dashboard', 'Dashboard']],
+    crew: [['/crew/faults', 'Fault Tasks']],
+  };
+  const navItems = NAV[user?.role] || [];
+  const location = useLocation();
+
   return (
     <Box minHeight="100vh" display="flex" flexDirection="column" onPointerDown={() => {}}>
       <AppBar position="sticky" elevation={0} color="inherit"
@@ -112,6 +124,18 @@ export default function AppLayout({ dark, onToggleDark, children }) {
             </IconButton>
           </Tooltip>
         </Toolbar>
+        {navItems.length > 1 && (
+          <Box sx={{ px: 2, pb: 1, display: { xs: 'none', md: 'flex' }, gap: 0.5,
+            borderTop: 1, borderColor: 'divider' }}>
+            {navItems.map(([path, label]) => (
+              <Button key={path} size="small"
+                variant={location.pathname === path ? 'contained' : 'text'}
+                onClick={() => navigate(path)}>
+                {label}
+              </Button>
+            ))}
+          </Box>
+        )}
       </AppBar>
 
       <Box component="main" sx={{ flexGrow: 1, pb: { xs: 9, md: 6 } }}>

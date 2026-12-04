@@ -4,19 +4,31 @@ from datetime import timedelta
 from django.contrib.auth import authenticate, login, logout
 from django.core.mail import send_mail
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, Max, Q
 from django.http import HttpResponse
 from django.utils import timezone
 from django.conf import settings
 from rest_framework import generics
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated, BasePermission
+
+
+class NotSuspended(BasePermission):
+    """Suspension must take effect immediately, not only at next login."""
+    message = 'This account is suspended. Contact the laundry owner.'
+
+    def has_permission(self, request, view):
+        return bool(request.user and request.user.is_authenticated and not request.user.is_suspended)
+from decimal import Decimal
+
+from rest_framework import serializers
+
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import (
     User, Machine, QueueEntry, UsageRecord, Payment, Penalty, Voucher,
-    FaultReport, LoginActivity, AuditLog,
+    FaultReport, LoginActivity, AuditLog, Notification,
 )
 from .serializers import (
     UserSerializer, RegisterSerializer, MachineSerializer, QueueSerializer,
@@ -29,8 +41,19 @@ RULES = settings.LAUNDRY
 
 
 def client_meta(request):
-    ip = request.META.get('HTTP_X_FORWARDED_FOR', '')
-    ip = ip.split(',')[0].strip() or request.META.get('REMOTE_ADDR', '')
+    # prefer X-Real-IP (set by our nginx); else the LAST hop of X-Forwarded-For,
+    # which proxies append and the client cannot forge.
+    ip = request.META.get('HTTP_X_REAL_IP', '')
+    if not ip:
+        xff = request.META.get('HTTP_X_FORWARDED_FOR', '')
+        ip = xff.split(',')[-1].strip() if xff else ''
+    if not ip:
+        ip = request.META.get('REMOTE_ADDR', '')
+    try:
+        import ipaddress
+        ipaddress.ip_address(ip)
+    except ValueError:
+        ip = ''
     device = request.META.get('HTTP_USER_AGENT', '')[:250]
     return ip, device
 
@@ -75,21 +98,8 @@ class LoginView(APIView):
             log_activity(request, None, ident, '', LoginActivity.Action.FAILED_LOGIN, 'failed')
             return Response({'detail': 'Invalid credentials.'}, 401)
 
-        if user.is_locked():
-            remaining = int((user.locked_until - timezone.now()).total_seconds() // 60) + 1
-            log_activity(request, user, user.username, user.role, LoginActivity.Action.LOGIN, 'locked')
-            return Response({'detail': f'Account locked. Try again in {remaining} minute(s).'}, 423)
-
-        if user.is_suspended:
-            log_activity(request, user, user.username, user.role, LoginActivity.Action.LOGIN, 'failed')
-            return Response({'detail': 'This account is suspended. Contact the laundry owner.'}, 403)
-
-        is_admin_role = user.role in (User.Role.OWNER, User.Role.CREW)
-        if expect_admin != is_admin_role:
-            if expect_admin:
-                return Response({'detail': 'This is not an admin account. Use the student login.'}, 403)
-            return Response({'detail': 'Admin accounts must use "Login as Admin".'}, 403)
-
+        # password is verified BEFORE any account-state response, so a probing
+        # caller learns nothing about existence/roles/suspension without it
         auth_user = authenticate(request, username=user.username, password=password)
         if auth_user is None:
             user.failed_attempts += 1
@@ -100,6 +110,19 @@ class LoginView(APIView):
                 log_activity(request, user, user.username, user.role, LoginActivity.Action.LOCKOUT, 'locked')
                 return Response({'detail': 'Too many failed attempts. Account locked for 15 minutes.'}, 423)
             user.save(update_fields=['failed_attempts'])
+            log_activity(request, user, user.username, user.role, LoginActivity.Action.FAILED_LOGIN, 'failed')
+            return Response({'detail': 'Invalid credentials.'}, 401)
+
+        if user.is_locked():
+            log_activity(request, user, user.username, user.role, LoginActivity.Action.FAILED_LOGIN, 'locked')
+            return Response({'detail': 'Invalid credentials.'}, 401)
+
+        if user.is_suspended:
+            log_activity(request, user, user.username, user.role, LoginActivity.Action.FAILED_LOGIN, 'failed')
+            return Response({'detail': 'Invalid credentials.'}, 401)
+
+        is_admin_role = user.role in (User.Role.OWNER, User.Role.CREW)
+        if expect_admin != is_admin_role:
             log_activity(request, user, user.username, user.role, LoginActivity.Action.FAILED_LOGIN, 'failed')
             return Response({'detail': 'Invalid credentials.'}, 401)
 
@@ -142,16 +165,23 @@ class RegisterView(APIView):
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def public_board(request):
-    """Read-only mini preview for the login page: counts only, no booking."""
-    engine.tick()
+    """Read-only mini preview for the login page: counts only, no booking.
+    No engine.tick() here: anonymous traffic must not take row locks."""
     machines = Machine.objects.all()
     washers = [m for m in machines if m.machine_type == 'washer']
     dryers = [m for m in machines if m.machine_type == 'dryer']
     free = lambda ms: sum(1 for m in ms if m.status == Machine.Status.AVAILABLE)
+
+    class PublicMachineSerializer(MachineSerializer):
+        # never expose who is using a machine to anonymous visitors
+        current_user = serializers.SerializerMethodField()
+        def get_current_user(self, obj):
+            return None
+
     return Response({
         'washers': len(washers), 'dryers': len(dryers),
         'washers_available': free(washers), 'dryers_available': free(dryers),
-        'machines': [MachineSerializer(m).data for m in machines],
+        'machines': [PublicMachineSerializer(m).data for m in machines],
         'updated_at': timezone.now(),
     })
 
@@ -199,17 +229,18 @@ def email_alert(user, subject, message):
 # ---------------------------------------------------------------- student board
 
 @api_view(['GET'])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, NotSuspended])
 def board(request):
     engine.tick()
-    engine.simulate_traffic()
+    if settings.LAUNDRY_SIMULATION:
+        engine.simulate_traffic()
     machines = [MachineSerializer(m).data for m in Machine.objects.all().order_by('code')]
     me = request.user
     my_queues = QueueSerializer(
         QueueEntry.objects.filter(user=me), many=True).data
     my_penalties = PenaltySerializer(
         Penalty.objects.filter(user=me, paid=False, reversed_at__isnull=True), many=True).data
-    my_voucher = Voucher.objects.filter(user=me, claimed_at__isnull=True, used_at__isnull=True).count()
+    my_voucher = Voucher.objects.filter(user=me, used_at__isnull=True).count()
     queue_counts = {
         t: QueueEntry.objects.filter(machine_type=t).count()
         for t in (Machine.Type.WASHER, Machine.Type.DRYER)
@@ -226,7 +257,7 @@ def board(request):
 
 
 @api_view(['POST'])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, NotSuspended])
 def book(request, pk):
     me = request.user
     if me.role != User.Role.STUDENT:
@@ -272,12 +303,14 @@ def cancel_booking(request, pk):
 
 
 @api_view(['POST'])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, NotSuspended])
 def pay(request, pk):
     """Payment-gateway checkout (ToyyibPay/Billplz sandbox in production).
     Creates a Payment, starts the cycle, applies an unclaimed voucher if asked."""
     me = request.user
     method = request.data.get('method', 'fpx')
+    if method not in Payment.Method.values:
+        return Response({'detail': 'Unsupported payment method.'}, 400)
     use_voucher = bool(request.data.get('use_voucher'))
     fail = request.data.get('fail') is True  # sandbox: simulate a declined payment
 
@@ -290,10 +323,12 @@ def pay(request, pk):
             amount = m.fee_rm
             voucher = None
             if use_voucher:
+                # claimable (unclaimed) OR claimed-but-unused vouchers are redeemable
                 voucher = Voucher.objects.select_for_update().filter(
-                    user=me, claimed_at__isnull=True, used_at__isnull=True).first()
+                    user=me, used_at__isnull=True).first()
                 if not voucher:
                     return Response({'detail': 'No voucher available.'}, 400)
+                amount = max(Decimal('0.00'), m.fee_rm - Decimal('1.00'))
 
             payment = Payment.objects.create(
                 user=me, method=method, amount_rm=amount,
@@ -309,6 +344,9 @@ def pay(request, pk):
                 user=me, machine=m, started_at=timezone.now(),
                 fee_rm=amount, voucher_applied=bool(voucher),
             )
+            # keep the payment amount consistent with the discount
+            payment.amount_rm = amount
+            payment.save(update_fields=['amount_rm'])
             payment.usage = usage
             payment.save(update_fields=['usage'])
             if voucher:
@@ -340,9 +378,11 @@ def collect(request, pk):
         m = Machine.objects.get(pk=pk)
     except Machine.DoesNotExist:
         return Response({'detail': 'Machine not found.'}, 404)
-    if m.current_user != me or m.status != Machine.Status.FINISHED:
-        return Response({'detail': 'This machine is not waiting for your collection.'}, 403)
-    engine.collect(m, me)
+    with transaction.atomic():
+        locked = Machine.objects.select_for_update().get(pk=pk)
+        if locked.current_user != me or locked.status != Machine.Status.FINISHED:
+            return Response({'detail': 'This machine is not waiting for your collection.'}, 403)
+        m = engine.collect(locked, me)
     engine._assign_free_machines()
     return Response(MachineSerializer(m).data)
 
@@ -350,7 +390,7 @@ def collect(request, pk):
 # ---------------------------------------------------------------- queue
 
 @api_view(['POST', 'GET'])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, NotSuspended])
 def queue(request):
     me = request.user
     if request.method == 'GET':
@@ -367,12 +407,18 @@ def queue(request):
     if QueueEntry.objects.filter(user=me, machine_type=machine_type).exists():
         return Response({'detail': 'You are already in this queue.'}, 409)
     with transaction.atomic():
-        last = QueueEntry.objects.select_for_update().filter(machine_type=machine_type) \
-            .aggregate(pos=Count('id'))['pos']
-        QueueEntry.objects.create(user=me, machine_type=machine_type, position=(last or 0) + 1)
-        # free machine? assign immediately
-    engine._assign_free_machines()
-    entry = QueueEntry.objects.get(user=me, machine_type=machine_type)
+        max_pos = QueueEntry.objects.select_for_update().filter(machine_type=machine_type) \
+            .aggregate(mx=Max('position'))['mx']
+        QueueEntry.objects.create(user=me, machine_type=machine_type, position=(max_pos or 0) + 1)
+        # a free machine may immediately be reserved for the head of the queue
+        engine._assign_free_machines()
+        entry = QueueEntry.objects.filter(user=me, machine_type=machine_type).first()
+        if entry is None:
+            reserved = Machine.objects.filter(current_user=me, machine_type=machine_type,
+                                              status=Machine.Status.RESERVED).first()
+            if reserved:
+                return Response({'assigned': True, 'machine': MachineSerializer(reserved).data,
+                                 'message': 'A machine was free — it is now held for you.'}, 200)
     return Response(QueueSerializer(entry).data, 201)
 
 
@@ -418,41 +464,45 @@ class MyVouchersView(generics.ListAPIView):
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def claim_voucher(request, pk):
-    v = Voucher.objects.filter(pk=pk, user=request.user,
-                               claimed_at__isnull=True, used_at__isnull=True).first()
+    v = Voucher.objects.filter(pk=pk, user=request.user, used_at__isnull=True).first()
     if not v:
         return Response({'detail': 'Voucher not available.'}, 404)
-    v.claimed_at = timezone.now()
-    v.save(update_fields=['claimed_at'])
+    if not v.claimed_at:
+        v.claimed_at = timezone.now()
+        v.save(update_fields=['claimed_at'])
     return Response(VoucherSerializer(v).data)
 
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def pay_penalty(request, pk):
-    p = Penalty.objects.select_for_update().filter(pk=pk, user=request.user).first()
-    if not p:
-        return Response({'detail': 'Penalty not found.'}, 404)
-    if p.paid:
-        return Response({'detail': 'Already paid.'}, 409)
     method = request.data.get('method', 'fpx')
-    if request.data.get('fail') is True:
-        Payment.objects.create(user=request.user, method=method,
-                               amount_rm=p.amount_rm, status=Payment.Status.FAILED,
-                               purpose='penalty')
-        return Response({'detail': 'Payment was declined by the gateway.'}, 402)
-    p.paid = True
-    p.save(update_fields=['paid'])
-    Payment.objects.create(user=request.user, method=method, amount_rm=p.amount_rm,
-                           status=Payment.Status.SUCCESS, purpose='penalty', usage=p.usage)
+    with transaction.atomic():
+        p = Penalty.objects.select_for_update().filter(pk=pk, user=request.user).first()
+        if not p:
+            return Response({'detail': 'Penalty not found.'}, 404)
+        if p.paid or p.reversed_at:
+            return Response({'detail': 'Already paid.'}, 409)
+        if request.data.get('fail') is True:
+            Payment.objects.create(user=request.user, method=method,
+                                   amount_rm=p.amount_rm, status=Payment.Status.FAILED,
+                                   purpose='penalty')
+            return Response({'detail': 'Payment was declined by the gateway.'}, 402)
+        p.paid = True
+        p.save(update_fields=['paid'])
+        Payment.objects.create(user=request.user, method=method, amount_rm=p.amount_rm,
+                               status=Payment.Status.SUCCESS, purpose='penalty', usage=p.usage)
     return Response(PenaltySerializer(p).data)
 
 
-@api_view(['GET'])
+@api_view(['GET', 'DELETE'])
 @permission_classes([IsAuthenticated])
 def alerts(request):
     """In-page alert inbox (web-push backup): events aimed at the current user."""
     me = request.user
+    if request.method == 'DELETE':
+        Notification.objects.filter(user=me, read_at__isnull=True)             .update(read_at=timezone.now())
+        return Response({'detail': 'Alerts cleared.'})
     out = []
     for m in Machine.objects.filter(current_user=me):
         if m.status == Machine.Status.FINISHED:
@@ -462,12 +512,11 @@ def alerts(request):
                         'at': m.cycle_finished_at})
         elif m.status == Machine.Status.RESERVED and m.hold_expires_at:
             out.append({'type': 'hold_reminder', 'machine': m.code,
-                        'message': f'Confirm payment for {m.name} before the 15-minute hold expires.',
+                        'message': f'Confirm payment for {m.name} before the {RULES["HOLD_MINUTES"]}-minute hold expires.',
                         'at': m.hold_expires_at})
-    for q in QueueEntry.objects.filter(user=me, notified=True):
-        out.append({'type': 'your_turn', 'machine': None,
-                    'message': 'Your turn! A machine is being held for you.',
-                    'at': q.joined_at})
+    for n in Notification.objects.filter(user=me, read_at__isnull=True):
+        out.append({'type': n.kind, 'machine': n.machine.code if n.machine else None,
+                    'message': n.message, 'at': n.created_at, 'id': n.id})
     return Response(out)
 
 
@@ -519,10 +568,25 @@ def update_fault(request, pk):
         f.assigned_to = me
     f.save()
     if new_status == FaultReport.Status.RESOLVED and f.machine.status == Machine.Status.OUT_OF_ORDER:
+        still_faulty = FaultReport.objects.exclude(status=FaultReport.Status.RESOLVED)             .filter(machine_id=f.machine_id).exists()
         with transaction.atomic():
             m = Machine.objects.select_for_update().get(pk=f.machine_id)
-            m.status = Machine.Status.AVAILABLE
-            m.save(update_fields=['status', 'updated_at'])
+            if not still_faulty:
+                # close a cycle interrupted by the fault instead of abandoning it
+                if m.current_user_id and m.cycle_started_at:
+                    UsageRecord.objects.filter(
+                        machine=m, user_id=m.current_user_id, ended_at__isnull=True
+                    ).update(ended_at=timezone.now())
+                m.status = Machine.Status.AVAILABLE
+                m.current_user = None
+                m.cycle_started_at = None
+                m.cycle_ends_at = None
+                m.cycle_finished_at = None
+                m.collect_deadline = None
+                m.hold_expires_at = None
+                m.save(update_fields=['status', 'current_user', 'cycle_started_at',
+                                      'cycle_ends_at', 'cycle_finished_at',
+                                      'collect_deadline', 'hold_expires_at', 'updated_at'])
         engine._assign_free_machines()
     audit(me, 'update_fault', f.machine.code, f'status -> {new_status}')
     return Response(FaultSerializer(f).data)
@@ -539,9 +603,10 @@ def restore_machine(request, pk):
         with transaction.atomic():
             m = Machine.objects.select_for_update().get(pk=pk)
             m.heartbeat_at = timezone.now()
+            m.demo_offline = False
             if m.status == Machine.Status.UNKNOWN:
                 m.status = Machine.Status.AVAILABLE
-            m.save(update_fields=['heartbeat_at', 'status', 'updated_at'])
+            m.save(update_fields=['heartbeat_at', 'demo_offline', 'status', 'updated_at'])
     except Machine.DoesNotExist:
         return Response({'detail': 'Machine not found.'}, 404)
     engine._assign_free_machines()
@@ -558,7 +623,8 @@ def dashboard(request):
         return Response({'detail': 'Owner access only.'}, 403)
     engine.tick()
     now = timezone.now()
-    today0 = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    # local midnight (dashboard is viewed in Malaysia time)
+    today0 = timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
     week_ago = today0 - timedelta(days=13)
 
     uses_today = UsageRecord.objects.filter(started_at__gte=today0).count()
@@ -648,7 +714,12 @@ class LoginActivityView(generics.ListAPIView):
             qs = qs.filter(status=status_)
         date = self.request.query_params.get('date')
         if date:
-            qs = qs.filter(timestamp__date=date)
+            from django.utils.dateparse import parse_date
+            parsed = parse_date(date)
+            if parsed is None:
+                from rest_framework.exceptions import ValidationError
+                raise ValidationError('date must be YYYY-MM-DD')
+            qs = qs.filter(timestamp__date=parsed)
         return qs[:500]
 
     def list(self, request, *args, **kwargs):
@@ -719,8 +790,17 @@ def admin_user_action(request, pk):
     u = User.objects.filter(pk=pk).first()
     if not u:
         return Response({'detail': 'User not found.'}, 404)
+    if u.role != User.Role.STUDENT:
+        return Response({'detail': 'Only student accounts can be managed here.'}, 400)
+    if u.pk == request.user.pk:
+        return Response({'detail': 'You cannot suspend or reset your own account.'}, 400)
     act = request.data.get('action')
     if act == 'suspend':
+        # kill existing sessions so suspension is immediate
+        from django.contrib.sessions.models import Session
+        for s in Session.objects.filter(expire_date__gte=timezone.now()):
+            if s.get_decoded().get('_auth_user_id') == str(u.pk):
+                s.delete()
         u.is_suspended = True
         u.save(update_fields=['is_suspended'])
     elif act == 'activate':
@@ -759,6 +839,11 @@ def reverse_penalty(request, pk):
     p = Penalty.objects.filter(pk=pk).first()
     if not p:
         return Response({'detail': 'Penalty not found.'}, 404)
+    if p.reversed_at:
+        return Response({'detail': 'This penalty was already reversed.'}, 409)
+    if p.paid:
+        return Response({'detail': 'This penalty was already paid — refund it '
+                                   'manually before reversing.'}, 409)
     reason = (request.data.get('reason') or '').strip()
     if not reason:
         return Response({'detail': 'A reason is required to reverse a penalty.'}, 400)

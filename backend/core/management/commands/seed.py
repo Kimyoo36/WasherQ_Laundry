@@ -164,9 +164,21 @@ class Command(BaseCommand):
         d4.demo_offline = True
         d4.save()
 
-        # Siti: queued on a dryer at position 2
-        QueueEntry.objects.create(machine_type=Machine.Type.DRYER, user=siti, position=2)
+        # Queue demo: only meaningful when every dryer is busy, otherwise the
+        # engine instantly auto-assigns a free dryer and empties the queue (H10).
+        # Kevin's washer is finished; make every dryer busy first:
+        start('D5', kevin, 10)
+        d3 = machines['D3']
+        d3.status = Machine.Status.IN_USE
+        d3.current_user = farid
+        d3.cycle_started_at = now - timedelta(minutes=5)
+        d3.cycle_ends_at = d3.cycle_started_at + timedelta(minutes=d3.cycle_minutes)
+        d3.save()
+        from core.models import UsageRecord as _UR
+        _UR.objects.get_or_create(user=farid, machine=d3, started_at=d3.cycle_started_at,
+                                  defaults={'fee_rm': d3.fee_rm})
         QueueEntry.objects.create(machine_type=Machine.Type.DRYER, user=aisyah, position=1)
+        QueueEntry.objects.create(machine_type=Machine.Type.DRYER, user=siti, position=2)
 
         # Farid: one claimed (unused) RM1 voucher
         Voucher.objects.create(user=farid, issued_for_use=10,
@@ -245,22 +257,26 @@ class Command(BaseCommand):
                 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14) Safari/17.4',
             ]
             rows = []
+            r_t = []
             pool = demo_students + [owner] + list(crew.values())
             for i in range(50):
                 u = random.choice(pool)
                 t = now - timedelta(minutes=random.randint(1, 60 * 24 * 7))
+                r_t.append(t)
                 rows.append(LoginActivity(
                     user=u, username=u.username, role=u.role,
                     action=random.choice(actions),
                     status='failed' if random.random() < 0.15 else 'success',
                     ip_address=f'10.11.{random.randint(1, 254)}.{random.randint(1, 254)}',
                     device=random.choice(devices),
-                    timestamp=t,
                 ))
             for r in rows:
                 if r.action == 'failed_login':
                     r.status = 'failed'
             LoginActivity.objects.bulk_create(rows)
+            # auto_now_add ignores the timestamp on create; set it per row after
+            for i, r in enumerate(rows):
+                LoginActivity.objects.filter(pk=r.pk).update(timestamp=r_t[i])
 
         self.stdout.write(self.style.SUCCESS(
             'Seeded: %d users, %d machines, %d usage records, %d penalties, '

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  Card, CardContent, Typography, TextField, Button, MenuItem, Stack, Alert,
+  Box, Card, CardContent, Typography, TextField, Button, MenuItem, Stack, Alert,
   FormControl, InputLabel, Select, Snackbar,
 } from '@mui/material';
 import { ReportProblem, CameraAlt } from '@mui/icons-material';
@@ -26,7 +26,11 @@ export default function ReportFaultPage() {
       setDone('Report submitted. The maintenance crew has been notified and the machine is blocked from booking.');
       setForm({ machine: '', kind: 'faulty', description: '', photo: '' });
     } catch (e) {
-      setDone(e?.response?.data?.detail || 'Could not submit the report.');
+      const d = e?.response?.data || {};
+      const msg = typeof d === 'object' && !d.detail
+        ? Object.entries(d).map(([k, v]) => `${k.replace('_', ' ')}: ${Array.isArray(v) ? v.join(' ') : v}`).join(' · ')
+        : d.detail || 'Could not submit the report.';
+      setDone(msg);
     } finally {
       setBusy(false);
     }

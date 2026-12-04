@@ -1,3 +1,6 @@
+import re
+
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 from django.contrib.auth import password_validation
 from .models import (
@@ -12,7 +15,7 @@ class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = [
-            'id', 'username', 'first_name', 'email', 'role', 'matric_number',
+            'id', 'username', 'first_name', 'last_name', 'email', 'role', 'matric_number',
             'phone', 'is_suspended', 'uses_count', 'uses_to_next_voucher', 'date_joined',
         ]
 
@@ -28,8 +31,10 @@ class RegisterSerializer(serializers.ModelSerializer):
 
     def validate_email(self, value):
         value = value.strip().lower()
-        if not value.endswith('@ukm.edu.my') and not value.endswith('@student.ukm.edu.my'):
-            raise serializers.ValidationError('Use your UKM email address (@ukm.edu.my or @student.ukm.edu.my).')
+        allowed = ('@ukm.edu.my', '@student.ukm.edu.my', '@siswa.ukm.edu.my')
+        if not value.endswith(allowed):
+            raise serializers.ValidationError(
+                'Use your UKM email address (@ukm.edu.my, @student.ukm.edu.my or @siswa.ukm.edu.my).')
         if User.objects.filter(username=value).exists():
             raise serializers.ValidationError('An account with this email already exists.')
         return value
@@ -38,6 +43,8 @@ class RegisterSerializer(serializers.ModelSerializer):
         value = value.strip().upper()
         if not value:
             raise serializers.ValidationError('Matric number is required.')
+        if not re.fullmatch(r'A[0-9]{6}', value):
+            raise serializers.ValidationError('Matric number looks like A187001 (letter A followed by 6 digits).')
         if User.objects.filter(matric_number=value).exists():
             raise serializers.ValidationError('This matric number is already registered.')
         return value
@@ -46,8 +53,10 @@ class RegisterSerializer(serializers.ModelSerializer):
         if data['password'] != data['confirm_password']:
             raise serializers.ValidationError({'confirm_password': 'Passwords do not match.'})
         try:
-            password_validation.validate_password(data['password'])
-        except serializers.ValidationError as e:
+            password_validation.validate_password(
+                data['password'],
+                User(username=data.get('email', ''), first_name=data.get('first_name', '')))
+        except DjangoValidationError as e:
             raise serializers.ValidationError({'password': list(e.messages)})
         if not data.get('pdpa_consent'):
             raise serializers.ValidationError({'pdpa_consent': 'You must consent to the PDPA notice to register.'})
@@ -101,16 +110,20 @@ class PaymentSerializer(serializers.ModelSerializer):
 
 class PenaltySerializer(serializers.ModelSerializer):
     machine_code = serializers.CharField(source='usage.machine.code', read_only=True, default=None)
+    student = serializers.CharField(source='user.username', read_only=True, default=None)
 
     class Meta:
         model = Penalty
-        fields = ['id', 'machine_code', 'amount_rm', 'charged_at', 'paid', 'reversed_at', 'reverse_reason', 'heartbeat_lost']
+        fields = ['id', 'student', 'machine_code', 'amount_rm', 'charged_at', 'paid',
+                  'reversed_at', 'reverse_reason', 'heartbeat_lost']
 
 
 class VoucherSerializer(serializers.ModelSerializer):
+    student = serializers.CharField(source='user.username', read_only=True, default=None)
+
     class Meta:
         model = Voucher
-        fields = ['id', 'code', 'issued_at', 'claimed_at', 'used_at']
+        fields = ['id', 'student', 'code', 'issued_at', 'claimed_at', 'used_at']
 
 
 class FaultSerializer(serializers.ModelSerializer):
@@ -124,7 +137,8 @@ class FaultSerializer(serializers.ModelSerializer):
             'id', 'machine', 'machine_code', 'reported_by', 'reporter', 'kind', 'description',
             'photo', 'status', 'assigned_to', 'assignee', 'created_at', 'resolved_at', 'resolution_notes',
         ]
-        read_only_fields = ['reported_by', 'status', 'resolved_at']
+        read_only_fields = ['reported_by', 'status', 'resolved_at',
+                            'assigned_to', 'resolution_notes', 'machine']
 
 
 class LoginActivitySerializer(serializers.ModelSerializer):

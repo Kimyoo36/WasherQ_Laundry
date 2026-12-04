@@ -2,7 +2,10 @@
    The body stays orange in every state — status is shown only by the
    dot + text row in MachineCard, never by recolouring the machine. */
 
+import { useId } from 'react';
+
 export default function MachineImage({ type = 'washer', status = 'available', size = 132 }) {
+  const uid = useId();
   const spinning = status === 'in_use';
   const isWasher = type === 'washer';
   const w = size;
@@ -22,10 +25,10 @@ export default function MachineImage({ type = 'washer', status = 'available', si
     <svg viewBox="0 0 100 118" width={w} height={h} role="img"
       aria-hidden="true" focusable="false">
       <defs>
-        <clipPath id={`porthole-${type}`}>
+        <clipPath id={`${uid}-porthole`}>
           <circle cx="50" cy="66" r={isWasher ? 26 : 22} />
         </clipPath>
-        <linearGradient id={`glass-${type}`} x1="0" y1="0" x2="1" y2="1">
+        <linearGradient id={`${uid}-glass`} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor={GLASS_LIGHT} />
           <stop offset="1" stopColor={GLASS} />
         </linearGradient>
@@ -66,10 +69,10 @@ export default function MachineImage({ type = 'washer', status = 'available', si
 
       {/* porthole */}
       <circle cx="50" cy="66" r={isWasher ? 28 : 24} fill={RIM} stroke={BODY_DARK} strokeWidth="2" />
-      <circle cx="50" cy="66" r={isWasher ? 26 : 22} fill={`url(#glass-${type})`} />
+      <circle cx="50" cy="66" r={isWasher ? 26 : 22} fill={`url(#${uid}-glass)`} />
 
       {/* drum contents (clothes tumbling) */}
-      <g clipPath={`url(#porthole-${type})`}>
+      <g clipPath={`url(#${uid}-porthole)`}>
         <g
           style={spinning ? {
             transformOrigin: '50px 66px',

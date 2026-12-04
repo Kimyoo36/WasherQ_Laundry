@@ -212,12 +212,28 @@ class FaultReport(models.Model):
         ordering = ["-created_at"]
 
     def save(self, *args, **kwargs):
+        # A student fault report should not destroy a running cycle: the machine
+        # goes Out of Order (blocked from booking) but the interrupted cycle is
+        # closed honestly when the fault is resolved (see update_fault).
         creating = self.pk is None
         super().save(*args, **kwargs)
         if creating and self.kind == FaultReport.Kind.FAULTY:
             if self.machine.status != Machine.Status.OUT_OF_ORDER:
                 self.machine.status = Machine.Status.OUT_OF_ORDER
                 self.machine.save(update_fields=["status", "updated_at"])
+
+
+class Notification(models.Model):
+    """Persistent in-app alerts (web-push backup): your_turn, cycle_end, penalty."""
+    user = models.ForeignKey("User", on_delete=models.CASCADE, related_name="notifications")
+    kind = models.CharField(max_length=20)  # your_turn | cycle_end | penalty | voucher
+    machine = models.ForeignKey("Machine", null=True, blank=True, on_delete=models.SET_NULL)
+    message = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
 
 
 class AuditLog(models.Model):

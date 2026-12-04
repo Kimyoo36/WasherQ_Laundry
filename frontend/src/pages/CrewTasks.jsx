@@ -14,6 +14,7 @@ const fmtDT = (iso) => iso ? new Date(iso).toLocaleString([], {
 export default function CrewTasks() {
   const [data, setData] = useState(null);
   const [msg, setMsg] = useState('');
+  const [msgSeverity, setMsgSeverity] = useState('success');
   const [update, setUpdate] = useState(null); // fault being updated
   const [notes, setNotes] = useState('');
 
@@ -23,8 +24,13 @@ export default function CrewTasks() {
   if (!data) return <LinearProgress sx={{ mt: 4 }} />;
 
   const restore = async (m) => {
-    await api.post(`/machines/${m.id}/restore/`).catch(() => {});
-    setMsg(`${m.code} is back online.`);
+    try {
+      await api.post(`/machines/${m.id}/restore/`);
+      setMsg(`${m.code} is back online.`);
+    } catch (e) {
+      setMsg(e?.response?.data?.detail || `Could not restore ${m.code}.`);
+      setMsgSeverity('error');
+    }
     load();
   };
 
@@ -32,10 +38,12 @@ export default function CrewTasks() {
     try {
       await api.post(`/faults/${update.id}/update/`, { status: update.next, notes });
       setMsg(`Task ${update.machine_code} updated.`);
+      setMsgSeverity('success');
       setUpdate(null); setNotes('');
       load();
     } catch (e) {
       setMsg(e?.response?.data?.detail || 'Update failed.');
+      setMsgSeverity('error');
     }
   };
 
@@ -149,7 +157,7 @@ export default function CrewTasks() {
 
       <Snackbar open={!!msg} autoHideDuration={6000} onClose={() => setMsg('')}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}>
-        <Alert onClose={() => setMsg('')} severity="success">{msg}</Alert>
+        <Alert onClose={() => setMsg('')} severity={msgSeverity}>{msg}</Alert>
       </Snackbar>
     </Box>
   );

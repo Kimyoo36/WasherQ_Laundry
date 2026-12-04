@@ -36,9 +36,9 @@ the maintenance crew handles faults, and the owner gets a full operations dashbo
 # 1. backend (http://localhost:8000)
 cd backend
 python -m venv .venv && .venv/Scripts/activate    # optional
-pip install django djangorestframework django-cors-headers
+pip install -r requirements.txt
 python manage.py migrate
-python manage.py seed          # demo accounts + 14 days of history
+python manage.py seed          # 9 demo accounts + 14 days of history
 python manage.py runserver 8000
 
 # 2. frontend (http://localhost:5173)
@@ -183,7 +183,7 @@ Status Unknown slate — each always paired with a distinct icon and label.
 
 ## Production notes
 
-- **MySQL:** uncomment the DATABASES block in `backend/config/settings.py` (mysqlclient, InnoDB, row locking already used).
+- **MySQL:** set `DB_ENGINE=mysql` plus `DB_NAME/DB_USER/DB_PASSWORD` in the environment (see `deploy/.env.example`); mysqlclient, InnoDB and row locking are already used. All other settings (SECRET_KEY, DEBUG, ALLOWED_HOSTS, email, SHOW_DEMO_ACCOUNTS, LAUNDRY_SIMULATION) also read from the environment — dev defaults are safe, production values come from the `.env` file.
 - **Realtime:** replace polling with Django Channels over WebSocket; `core/engine.py` marks the exact state transitions an MQTT consumer should drive.
 - **Payments:** wire `pay()` in `core/views.py` to ToyyibPay/Billplz sandbox; the `fail` flag already models a declined payment.
 - **Push:** add Firebase Cloud Messaging in `frontend/src/pages/StudentApp.jsx` where the in-page alert poller lives.

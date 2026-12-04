@@ -15,7 +15,7 @@ from django.db import transaction
 from django.utils import timezone
 from django.conf import settings
 
-from .models import Machine, QueueEntry, UsageRecord, Payment, Penalty, Voucher, User
+from .models import Machine, QueueEntry, UsageRecord, Payment, Penalty, Voucher, User, Notification
 
 log = logging.getLogger(__name__)
 
@@ -76,7 +76,11 @@ def _finish_cycles():
                 if u.uses_count % RULES['VOUCHER_EVERY_USES'] == 0:
                     Voucher.objects.create(user=u, issued_for_use=u.uses_count)
                     log.info('voucher issued to %s after %d uses', u.username, u.uses_count)
-                # critical alert by email (cycle ended)
+                # in-app alert + critical email (cycle ended)
+                Notification.objects.create(
+                    user=u, kind='cycle_end', machine=m,
+                    message='%s finished. Collect within %d minutes to avoid the RM1 penalty.'
+                            % (m.name, RULES['COLLECT_GRACE_MINUTES']))
                 _email(u, f'Your laundry on %s is done' % m.code,
                        'Your cycle on %s has finished. Please collect your laundry within '
                        '%d minutes to avoid the RM1 late-collection penalty.'
@@ -91,8 +95,8 @@ def _charge_penalties():
         if not m.current_user_id or not m.cycle_finished_at:
             continue
         # IoT heartbeat lost -> pause penalties for this machine
-        if m.heartbeat_at is None or (now() - m.heartbeat_at) > timedelta(seconds=RULES['HEARTBEAT_LOST_SECONDS'] * 100):
-            Penalty.objects.filter(usage__machine=m, heartbeat_lost=True).exists() or None
+        lost = timedelta(seconds=RULES['HEARTBEAT_LOST_SECONDS'])
+        if m.heartbeat_at is None or (now() - m.heartbeat_at) > lost:
             continue
         if now() > m.cycle_finished_at + grace:
             usage = UsageRecord.objects.filter(machine=m, user_id=m.current_user_id, ended_at__isnull=False) \
@@ -111,23 +115,31 @@ def _expire_heartbeats():
     """In production each IoT controller publishes an MQTT heartbeat every ~30 s and
     a missed heartbeat window genuinely marks a machine unknown. In this dev build
     there is no broker, so machines simulate a healthy heartbeat on every tick and
-    only machines flagged demo_offline lose their signal (see seed/mark_unknown)."""
+    only machines flagged demo_offline lose their signal. With LAUNDRY_SIMULATION
+    disabled (production) only the real heartbeat_at field decides."""
+    simulate = getattr(settings, 'LAUNDRY_SIMULATION', False)
     for m in Machine.objects.select_for_update():
         if m.status == Machine.Status.OUT_OF_ORDER:
             continue
-        offline_flag = getattr(m, 'demo_offline', False)
+        offline_flag = simulate and getattr(m, 'demo_offline', False)
         if offline_flag:
             if m.status != Machine.Status.UNKNOWN:
                 m.status = Machine.Status.UNKNOWN
                 m.heartbeat_at = None
                 m.save(update_fields=['status', 'heartbeat_at', 'updated_at'])
                 log.info('heartbeat lost on %s', m.code)
-        else:
+        elif simulate:
             m.heartbeat_at = now()
             m.save(update_fields=['heartbeat_at'])
+        else:
+            # production: a genuinely stale heartbeat marks the machine unknown
+            lost = timedelta(seconds=RULES['HEARTBEAT_LOST_SECONDS'])
+            if m.heartbeat_at and (now() - m.heartbeat_at) > lost and                     m.status not in (Machine.Status.UNKNOWN, Machine.Status.OUT_OF_ORDER):
+                m.status = Machine.Status.UNKNOWN
+                m.save(update_fields=['status', 'updated_at'])
     # clear unknown when the flag is gone (heartbeat restored)
     for m in Machine.objects.select_for_update().filter(status=Machine.Status.UNKNOWN):
-        if not getattr(m, 'demo_offline', False):
+        if simulate and not getattr(m, 'demo_offline', False):
             m.status = Machine.Status.AVAILABLE
             m.heartbeat_at = now()
             m.save(update_fields=['status', 'heartbeat_at', 'updated_at'])
@@ -146,8 +158,11 @@ def _assign_free_machines():
         m.current_user = head.user
         m.hold_expires_at = now() + timedelta(minutes=RULES['HOLD_MINUTES'])
         m.save(update_fields=['status', 'current_user', 'hold_expires_at', 'updated_at'])
-        head.notified = True
-        head.save(update_fields=['notified'])
+        # persist a your-turn notification (read by /api/alerts/)
+        Notification.objects.create(
+            user=head.user, kind='your_turn', machine=m,
+            message='Your turn! %s is now held for you for %d minutes.'
+                    % (m.name, RULES['HOLD_MINUTES']))
         QueueEntry.objects.filter(pk=head.pk).delete()
         log.info('%s auto-assigned to queued user %s', m.code, head.user.username)
 

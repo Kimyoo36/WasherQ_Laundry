@@ -34,8 +34,21 @@ export default function HistoryPage() {
       </Typography>
 
       {penalties.filter((p) => !p.paid).map((p) => (
-        <Alert key={p.id} severity="error" sx={{ mb: 2 }}>
-          Unpaid RM1 penalty ({p.machine_code}, {dt(p.charged_at)}).
+        <Alert key={p.id} severity="error" sx={{ mb: 2 }}
+          action={
+            <Button color="error" size="small" variant="outlined"
+              onClick={async () => {
+                try {
+                  await api.post(`/penalties/${p.id}/pay/`, { method: 'fpx' });
+                  setPenalties(penalties.filter((x) => x.id !== p.id));
+                } catch (e) {
+                  alert(e?.response?.data?.detail || 'Payment failed.');
+                }
+              }}>
+              Pay Now
+            </Button>
+          }>
+          Unpaid RM1 penalty ({p.machine_code}, {dt(p.charged_at)}) — pay to keep your account clear.
         </Alert>
       ))}
 

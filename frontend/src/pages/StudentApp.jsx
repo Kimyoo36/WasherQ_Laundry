@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import {
   Box, Card, CardContent, CardActions, Typography, Button, Chip, Stack, Grid,
   LinearProgress, Dialog, DialogTitle, DialogContent, DialogActions, TextField,
@@ -28,13 +28,12 @@ const TAB_PATHS = {
   account: '/student/account',
 };
 
-export default function StudentApp({ initialTab = 'board' }) {
-  const [tab, setTab] = useState(initialTab);
+export default function StudentApp() {
+  const location = useLocation();
   const navigate = useNavigate();
-  const go = (t) => {
-    setTab(t);
-    navigate(TAB_PATHS[t]);
-  };
+  // tab derived from the URL so browser Back/Forward stays in sync
+  const tab = Object.entries(TAB_PATHS).find(([, p]) => p === location.pathname)?.[0] || 'board';
+  const go = (t) => navigate(TAB_PATHS[t]);
   return (
     <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 1100, mx: 'auto' }}>
       {tab === 'board' && <Board />}
@@ -234,7 +233,7 @@ function Board() {
       <StatusLegend />
 
       {/* machine sections */}
-      ={['washer', 'dryer'].map((type) => {
+      {['washer', 'dryer'].map((type) => {
         const list = data.machines.filter((m) => m.machine_type === type)
           .filter((m) => filter === 'all' || filter === type
             || (filter === 'available' && m.status === 'available'));
@@ -318,13 +317,14 @@ function Board() {
 function PaymentDialog({ machine, onClose, onDone }) {
   const [useVoucher, setUseVoucher] = useState(false);
   const [method, setMethod] = useState('fpx');
+  useEffect(() => { setUseVoucher(false); }, [machine]);
   const [busy, setBusy] = useState(false);
   const [hasVoucher, setHasVoucher] = useState(0);
 
   useEffect(() => {
     if (machine) {
       api.get('/me/vouchers/').then(({ data }) =>
-        setHasVoucher(data.filter((v) => !v.claimed_at && !v.used_at).length)).catch(() => {});
+        setHasVoucher(data.filter((v) => !v.used_at).length)).catch(() => {});
     }
   }, [machine]);
 

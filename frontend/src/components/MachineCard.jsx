@@ -1,14 +1,17 @@
 import { Box, Card, CardContent, Typography, Button, Chip, Tooltip } from '@mui/material';
 import MachineImage from './MachineImage';
+import tokens from '../theme';
 
-/* Status dot + timing row per spec (body stays orange; status is never colour-only). */
+/* Status dot + timing row per spec (body stays orange; status is never colour-only).
+ * Colours come from the WCAG/colour-blind-verified palette in theme.js
+ * (Reserved = purple, In Use = blue — as documented in the README). */
 export const STATUS_DOTS = {
-  available:    { color: '#2E7D32', label: 'Available' },
-  reserved:     { color: '#1565C0', label: 'Reserved' },
-  in_use:       { color: '#6A1B9A', label: 'In Use' },
-  finished:     { color: '#F9A825', label: 'Finished' },
-  out_of_order: { color: '#C62828', label: 'Out of Order' },
-  unknown:      { color: '#757575', label: 'Status unknown' },
+  available:    { color: tokens.status.available.solid, label: 'Available' },
+  reserved:     { color: tokens.status.reserved.solid, label: 'Reserved' },
+  in_use:       { color: tokens.status.in_use.solid, label: 'In Use' },
+  finished:     { color: tokens.status.finished.solid, label: 'Finished' },
+  out_of_order: { color: tokens.status.out_of_order.solid, label: 'Out of Order' },
+  unknown:      { color: tokens.status.unknown.solid, label: 'Status unknown' },
 };
 
 function fmt(ms) {
@@ -117,7 +120,9 @@ export default function MachineCard({
             </Typography>
           </Box>
         </Tooltip>
-        <Typography fontWeight={800} fontSize={14} color="primary.main" mt="auto" mb={0.5}>
+        <Typography fontWeight={800} fontSize={14} mt="auto" mb={0.5}
+          sx={{ color: (t) => (t.palette.mode === 'dark'
+            ? tokens.primary[300] : t.palette.primary.main) }}>
           {price}
         </Typography>
       </CardContent>
@@ -127,7 +132,7 @@ export default function MachineCard({
           <Button fullWidth size="small" disabled variant="contained">Unavailable</Button>
         ))}
       </Box>
-      {m.status === 'out_of_order' && onMarkOOO && (
+      {m.status !== 'out_of_order' && onMarkOOO && (
         <Box sx={{ p: 1.25, pt: 0 }}>
           <Button fullWidth size="small" variant="outlined" color="error"
             onClick={() => onMarkOOO(m)}>Mark Out of Order</Button>

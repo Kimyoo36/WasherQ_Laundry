@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
+import os
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -19,13 +20,13 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-u^ju0vnu(y35^na831@9tjn#lfvq3simn15s3u^sn4emh)dw*2'
+# SECURITY: read from the environment (deploy/.env) — never hard-code in production.
+SECRET_KEY = os.environ.get('SECRET_KEY', 'dev-only-insecure-key-change-me')
+DEBUG = os.environ.get('DEBUG', 'true').lower() == 'true'
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
-
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = [h.strip() for h in os.environ.get('ALLOWED_HOSTS', '').split(',') if h.strip()]
+if not ALLOWED_HOSTS:
+    ALLOWED_HOSTS = ['localhost', '127.0.0.1', 'testserver']
 
 
 # Application definition
@@ -76,12 +77,30 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+# Dev default is SQLite; on the server set DB_ENGINE=mysql (+DB_* vars) to switch
+# to MySQL with the same row-locking code (select_for_update + InnoDB).
+if os.environ.get('DB_ENGINE', 'sqlite').lower() == 'mysql':
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.mysql',
+            'NAME': os.environ.get('DB_NAME', 'laundry_ukm'),
+            'USER': os.environ.get('DB_USER', 'laundry_user'),
+            'PASSWORD': os.environ.get('DB_PASSWORD', ''),
+            'HOST': os.environ.get('DB_HOST', '127.0.0.1'),
+            'PORT': os.environ.get('DB_PORT', '3306'),
+            'OPTIONS': {
+                'charset': 'utf8mb4',
+                'init_command': "SET sql_mode='STRICT_TRANS_TABLES'",
+            },
+        },
     }
-}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+        },
+    }
 
 
 # Password validation
@@ -119,21 +138,23 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 
-# Email
-# https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
-
-MAILERS = {
-    'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
-    },
-}
+# Email: console backend in dev; SMTP from the environment on the server.
+if os.environ.get('EMAIL_HOST'):
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+    EMAIL_HOST = os.environ['EMAIL_HOST']
+    EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587'))
+    EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', 'true').lower() == 'true'
+    EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
+    EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
+    DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'laundry@ukm.edu.my')
+else:
+    EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
 
 
 # --- Project configuration: Online Laundry UKM ---
-
-import os
 
 AUTH_USER_MODEL = 'core.User'
 
@@ -161,32 +182,13 @@ CORS_ALLOW_CREDENTIALS = True
 
 TIME_ZONE = 'Asia/Kuala_Lumpur'
 
-# --- MySQL (production / lab server) ---
-# Dev default is SQLite. To switch to MySQL as per the SRS:
-#   pip install mysqlclient
-# then uncomment the block below and comment out the SQLite block above.
-#
-# DATABASES = {
-#     'default': {
-#         'ENGINE': 'django.db.backends.mysql',
-#         'NAME': 'laundry_ukm',
-#         'USER': 'laundry_user',
-#         'PASSWORD': 'change-me',
-#         'HOST': '127.0.0.1',
-#         'PORT': '3306',
-#         'OPTIONS': {
-#             'charset': 'utf8mb4',
-#             'init_command': "SET sql_mode='STRICT_TRANS_TABLES'",
-#         },
-#         # InnoDB + row locking so two students cannot book the same machine:
-#         # booking transactions use select_for_update() on the Machine row.
-#     },
-# }
-
-# Laundry business rules (SRS section 6)
 # Show the Demo Accounts autofill panel on the login page.
 # MUST be 'false' in production; demo accounts removed before launch.
 SHOW_DEMO_ACCOUNTS = os.environ.get('SHOW_DEMO_ACCOUNTS', 'true').lower() == 'true'
+
+# Dev/demo simulation: bot students + fake IoT heartbeats. MUST be false in
+# production — real machines publish MQTT heartbeats and must not be overwritten.
+LAUNDRY_SIMULATION = os.environ.get('LAUNDRY_SIMULATION', 'true').lower() == 'true'
 
 LAUNDRY = {
     'HOLD_MINUTES': 15,

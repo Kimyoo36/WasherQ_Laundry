@@ -414,9 +414,18 @@ function UsersAdmin() {
   if (!rows) return <LinearProgress sx={{ mt: 4 }} />;
 
   const act = async (u, action) => {
-    const { data } = await api.post(`/admin/users/${u.id}/action/`, { action });
-    if (data.temp_password) setTmpPw(`${u.username}: temporary password ${data.temp_password}`);
-    setRows(rows.map((r) => (r.id === u.id ? data : r)));
+    try {
+      const { data } = await api.post(`/admin/users/${u.id}/action/`, { action });
+      if (data.temp_password) {
+        setTmpPw(`${u.username}: temporary password ${data.temp_password}`);
+        const { data: fresh } = await api.get('/admin/students/');
+        setRows(fresh);
+      } else {
+        setRows(rows.map((r) => (r.id === u.id ? data : r)));
+      }
+    } catch (e) {
+      setTmpPw(e?.response?.data?.detail || 'Action failed.');
+    }
   };
 
   return (
@@ -492,7 +501,7 @@ function PenaltiesAdmin() {
         <TableBody>
           {rows.map((p) => (
             <TableRow key={p.id}>
-              <TableCell>{p.usage && p.usage.user}</TableCell>
+              <TableCell>{p.student || '—'}</TableCell>
               <TableCell>{p.machine_code || '—'}</TableCell>
               <TableCell>{fmtDT(p.charged_at)}</TableCell>
               <TableCell align="right">RM{p.amount_rm}</TableCell>
@@ -536,13 +545,14 @@ function VouchersAdmin() {
     <TableContainer component={Card} variant="outlined" sx={{ borderRadius: 3 }}>
       <Table size="small">
         <TableHead>
-          <TableRow><TableCell>Code</TableCell><TableCell>Issued</TableCell>
+          <TableRow><TableCell>Code</TableCell><TableCell>Student</TableCell><TableCell>Issued</TableCell>
             <TableCell>Claimed</TableCell><TableCell>Used</TableCell><TableCell>Status</TableCell></TableRow>
         </TableHead>
         <TableBody>
           {rows.map((v) => (
             <TableRow key={v.id}>
               <TableCell fontWeight={700}>{v.code}</TableCell>
+              <TableCell>{v.student || '—'}</TableCell>
               <TableCell>{fmtDT(v.issued_at)}</TableCell>
               <TableCell>{fmtDT(v.claimed_at)}</TableCell>
               <TableCell>{fmtDT(v.used_at)}</TableCell>

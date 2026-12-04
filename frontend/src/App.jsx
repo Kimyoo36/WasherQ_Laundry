@@ -61,28 +61,28 @@ export default function App() {
             <Route path="/student/status" element={
               <RequireRole role="student">
                 <AppLayout dark={dark} onToggleDark={toggleDark}>
-                  <StudentApp initialTab="board" />
+                  <StudentApp />
                 </AppLayout>
               </RequireRole>
             } />
             <Route path="/student/history" element={
               <RequireRole role="student">
                 <AppLayout dark={dark} onToggleDark={toggleDark}>
-                  <StudentApp initialTab="history" />
+                  <StudentApp />
                 </AppLayout>
               </RequireRole>
             } />
             <Route path="/student/vouchers" element={
               <RequireRole role="student">
                 <AppLayout dark={dark} onToggleDark={toggleDark}>
-                  <StudentApp initialTab="vouchers" />
+                  <StudentApp />
                 </AppLayout>
               </RequireRole>
             } />
             <Route path="/student/report" element={
               <RequireRole role="student">
                 <AppLayout dark={dark} onToggleDark={toggleDark}>
-                  <StudentApp initialTab="report" />
+                  <StudentApp />
                 </AppLayout>
               </RequireRole>
             } />
