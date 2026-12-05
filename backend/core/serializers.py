@@ -5,7 +5,7 @@ from rest_framework import serializers
 from django.contrib.auth import password_validation
 from .models import (
     User, Machine, QueueEntry, UsageRecord, Payment,
-    Penalty, Voucher, FaultReport, LoginActivity, AuditLog,
+    Penalty, Voucher, FaultReport, LoginActivity, AuditLog, Feedback,
 )
 
 
@@ -145,6 +145,17 @@ class LoginActivitySerializer(serializers.ModelSerializer):
     class Meta:
         model = LoginActivity
         fields = ['id', 'user', 'username', 'role', 'action', 'status', 'timestamp', 'ip_address', 'device']
+
+
+class FeedbackSerializer(serializers.ModelSerializer):
+    username = serializers.CharField(source='user.username', read_only=True, default=None)
+    machine_code = serializers.CharField(source='machine.code', read_only=True, default=None)
+
+    class Meta:
+        model = Feedback
+        fields = ['id', 'user', 'username', 'usage', 'machine', 'machine_code',
+                  'rating', 'comment', 'created_at']
+        read_only_fields = ['user', 'created_at']
 
 
 class AuditLogSerializer(serializers.ModelSerializer):

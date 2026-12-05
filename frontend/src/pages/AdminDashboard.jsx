@@ -17,6 +17,9 @@ import { Line, Bar, Doughnut } from 'react-chartjs-2';
 import api from '../api';
 import MachineCard, { StatusLegend } from '../components/MachineCard';
 import PricingTriangle from '../components/PricingTriangle';
+import FaultPhotoThumb from '../components/FaultPhotoThumb';
+import { StarRating } from '../components/StarRating';
+import { FeedbackOutlined, Star, StarBorder } from '@mui/icons-material';
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement,
   BarElement, ArcElement, ChartTooltip, Legend, Filler);
@@ -42,6 +45,7 @@ export default function AdminDashboard() {
           <Tab label="Vouchers" icon={<ConfirmationNumber />} iconPosition="start" />
           <Tab label="Faults" icon={<Build />} iconPosition="start" />
           <Tab label="Holding Basket" icon={<Build />} iconPosition="start" />
+          <Tab label="Feedback" icon={<FeedbackOutlined />} iconPosition="start" />
           <Tab label="Audit Log" icon={<Undo />} iconPosition="start" />
         </Tabs>
       </Card>
@@ -53,7 +57,8 @@ export default function AdminDashboard() {
       {tab === 5 && <VouchersAdmin />}
       {tab === 6 && <FaultsAdmin />}
       {tab === 7 && <BasketLogTab />}
-      {tab === 8 && <AuditLogTab />}
+      {tab === 8 && <FeedbackTab />}
+      {tab === 9 && <AuditLogTab />}
     </Box>
   );
 }
@@ -601,13 +606,16 @@ function FaultsAdmin() {
     <TableContainer component={Card} variant="outlined" sx={{ borderRadius: 3 }}>
       <Table size="small">
         <TableHead>
-          <TableRow><TableCell>Machine</TableCell><TableCell>Kind</TableCell><TableCell>Description</TableCell>
+          <TableRow><TableCell>Machine</TableCell><TableCell>Photo</TableCell><TableCell>Kind</TableCell><TableCell>Description</TableCell>
             <TableCell>Reporter</TableCell><TableCell>Status</TableCell><TableCell>Assigned</TableCell><TableCell align="right">Assign to</TableCell></TableRow>
         </TableHead>
         <TableBody>
           {rows.map((f) => (
             <TableRow key={f.id}>
               <TableCell sx={{ fontWeight: 700 }}>{f.machine_code}</TableCell>
+              <TableCell>
+                {f.photo ? <FaultPhotoThumb src={f.photo} alt={`Fault photo for ${f.machine_code}`} size={44} /> : '—'}
+              </TableCell>
               <TableCell>{f.kind}</TableCell>
               <TableCell sx={{ maxWidth: 260 }}>{f.description}</TableCell>
               <TableCell>{f.reporter || '—'}</TableCell>
@@ -701,5 +709,92 @@ function BasketLogTab() {
         </TableBody>
       </Table>
     </TableContainer>
+  );
+}
+
+
+function FeedbackTab() {
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    api.get('/admin/feedback/').then(({ data }) => setData(data)).catch(() => setData({ items: [] }));
+  }, []);
+  if (!data) return <LinearProgress sx={{ mt: 4 }} />;
+
+  const { stats = {}, items = [] } = data;
+  return (
+    <Box>
+      <Grid container spacing={2} mb={3}>
+        <Grid item xs={6} sm={3}>
+          <Card variant="outlined" sx={{ borderRadius: 3 }}>
+            <CardContent sx={{ py: 2 }}>
+              <Stack direction="row" spacing={1} alignItems="center" color="text.secondary">
+                <FeedbackOutlined fontSize="small" />
+                <Typography variant="caption" fontWeight={700}>Average rating</Typography>
+              </Stack>
+              <Stack direction="row" spacing={1} alignItems="center" mt={0.5}>
+                <Typography variant="h5" fontWeight={800}>{stats.average ?? '—'}</Typography>
+                <Star sx={{ color: '#B37F0A', fontSize: 22 }} />
+                <Typography variant="caption" color="text.secondary">/ 5</Typography>
+              </Stack>
+            </CardContent>
+          </Card>
+        </Grid>
+        <Grid item xs={6} sm={3}>
+          <Card variant="outlined" sx={{ borderRadius: 3 }}>
+            <CardContent sx={{ py: 2 }}>
+              <Stack direction="row" spacing={1} alignItems="center" color="text.secondary">
+                <FeedbackOutlined fontSize="small" />
+                <Typography variant="caption" fontWeight={700}>Total feedback</Typography>
+              </Stack>
+              <Typography variant="h5" fontWeight={800} mt={0.5}>{stats.total ?? 0}</Typography>
+            </CardContent>
+          </Card>
+        </Grid>
+        {[5, 4].map((n) => (
+          <Grid item xs={6} sm={3} key={n}>
+            <Card variant="outlined" sx={{ borderRadius: 3 }}>
+              <CardContent sx={{ py: 2 }}>
+                <Stack direction="row" spacing={0.5} alignItems="center">
+                  <Typography variant="caption" fontWeight={700} color="text.secondary">{n} star</Typography>
+                  <Star sx={{ color: '#B37F0A', fontSize: 16 }} />
+                </Stack>
+                <Typography variant="h5" fontWeight={800} mt={0.5}>
+                  {stats.by_rating?.[String(n)] ?? 0}
+                </Typography>
+              </CardContent>
+            </Card>
+          </Grid>
+        ))}
+      </Grid>
+
+      <TableContainer component={Card} variant="outlined" sx={{ borderRadius: 3 }}>
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell>Student</TableCell><TableCell>Machine</TableCell><TableCell>Rating</TableCell>
+              <TableCell>Comment</TableCell><TableCell>When</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {items.map((f) => (
+              <TableRow key={f.id}>
+                <TableCell sx={{ fontWeight: 600 }}>{f.username || '—'}</TableCell>
+                <TableCell>{f.machine_code || '—'}</TableCell>
+                <TableCell><StarRating value={f.rating} readOnly size={20} /></TableCell>
+                <TableCell sx={{ maxWidth: 300 }}>{f.comment || '—'}</TableCell>
+                <TableCell>{fmtDT(f.created_at)}</TableCell>
+              </TableRow>
+            ))}
+            {!items.length && (
+              <TableRow><TableCell colSpan={5} align="center">
+                <Typography color="text.secondary" variant="body2" py={2}>
+                  No feedback yet. Students are asked to rate each completed cycle.
+                </Typography>
+              </TableCell></TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </TableContainer>
+    </Box>
   );
 }

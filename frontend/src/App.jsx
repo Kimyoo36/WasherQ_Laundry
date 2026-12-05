@@ -56,7 +56,7 @@ export default function App() {
         <BrowserRouter>
           <PwaPrompt />
           <Routes>
-            <Route path="/login" element={<LoginGate />} />
+            <Route path="/login" element={<LoginGate dark={dark} onToggleDark={toggleDark} />} />
             <Route path="/student/status" element={
               <RequireRole role="student">
                 <AppLayout dark={dark} onToggleDark={toggleDark}>
@@ -115,7 +115,7 @@ export default function App() {
   );
 }
 
-function LoginGate() {
+function LoginGate({ dark, onToggleDark }) {
   const { user, loading } = useAuth();
   const location = useLocation();
   if (loading) return null;
@@ -125,7 +125,7 @@ function LoginGate() {
     return <Navigate to={home} replace />;
   }
   // "You have been logged out" message carried by the logout navigation
-  return <LoginPage flash={location.state?.message} />;
+  return <LoginPage flash={location.state?.message} dark={dark} onToggleDark={onToggleDark} />;
 }
 
 function RootRedirect() {

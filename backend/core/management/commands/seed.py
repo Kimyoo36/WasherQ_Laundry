@@ -160,14 +160,20 @@ class Command(BaseCommand):
             ended_at=w3.cycle_finished_at, fee_rm=w3.fee_rm)
         Penalty.objects.create(usage=kev_usage, user=kevin, amount_rm=Decimal('1.00'))
 
-        # W4: out of order with the one open fault
+        # ---- fault reports with evidence photos ----
+        # clear ALL seeded faults so re-running seed never leaves duplicates
+        FaultReport.objects.all().delete()
+
+        # W4: out of order — open fault reported by Siti with a photo
         w4 = machines['W4']
         w4.status = Machine.Status.OUT_OF_ORDER
         w4.save()
-        FaultReport.objects.filter(status=FaultReport.Status.OPEN).delete()
         FaultReport.objects.create(
             machine=w4, reported_by=siti, kind=FaultReport.Kind.FAULTY,
-            description='Drain pump leaking under the drum.', status=FaultReport.Status.OPEN,
+            description='Soap suds overflowing from the washer door mid-cycle and '
+                        'spilling onto the floor. Please check the detergent drawer and drain.',
+            photo='/faults/washer-soap-overflow.png',
+            status=FaultReport.Status.OPEN,
         )
 
         # D4: IoT signal lost (status unknown demo)
@@ -175,11 +181,21 @@ class Command(BaseCommand):
         d4.demo_offline = True
         d4.save()
 
-        # Queue demo: only meaningful when every dryer is busy, otherwise the
-        # engine instantly auto-assigns a free dryer and empties the queue (H10).
-        # Make ALL dryers busy (D1, D2, D3, D5) with D4 offline, then queue two
-        # students who hold no dryer (nurul has W2, siti has nothing).
-        start('D2', daniel, 18)
+        # Queue demo: only meaningful when every dryer is non-available, otherwise
+        # the engine instantly auto-assigns a free dryer and empties the queue (H10).
+        # D1 (Aisyah), D3 (Farid) and D5 (Kevin) are IN_USE, D4 is offline, and D2
+        # is OUT_OF_ORDER on a fault reported by Daniel with a photo — all five
+        # dryers are non-available, so the queue demo (nurul #1, siti #2) holds.
+        d2 = machines['D2']
+        d2.status = Machine.Status.OUT_OF_ORDER
+        d2.save()
+        FaultReport.objects.create(
+            machine=d2, reported_by=daniel, kind=FaultReport.Kind.FAULTY,
+            description='Dryer door latch is broken and will not close properly, '
+                        'so the cycle cannot start.',
+            photo='/faults/dryer-door-fault.png',
+            status=FaultReport.Status.IN_REPAIR, assigned_to=crew['hafiz'],
+        )
         start('D5', kevin, 10)
         d3 = machines['D3']
         d3.status = Machine.Status.IN_USE

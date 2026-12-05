@@ -140,6 +140,10 @@ USE_TZ = True
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 
+# Uploaded fault-report photos
+MEDIA_URL = '/media/'
+MEDIA_ROOT = BASE_DIR / 'media'
+
 
 # Email: console backend in dev; SMTP from the environment on the server.
 if os.environ.get('EMAIL_HOST'):

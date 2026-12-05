@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from core.models import (User, Machine, UsageRecord, Payment, Penalty,
                          QueueEntry, Notification, WalletTransaction,
-                         HoldingBasketItem, AuditLog)
+                         HoldingBasketItem, AuditLog, FaultReport, Feedback)
 from core import engine
 
 
@@ -336,3 +336,143 @@ class PayInvalidMachineRegressionTests(TestCase):
         c.force_login(s)
         r = c.post('/api/machines/9999/pay/', {'combo_dryer': True, 'method': 'fpx'})
         self.assertEqual(r.status_code, 404)
+
+
+class FaultPhotoUploadTests(TestCase):
+    """Multipart photo upload, validation, and GET own reports."""
+
+    def setUp(self):
+        self.s = make_student('photo@siswa.ukm.edu.my')
+        self.w = Machine.objects.create(code='W1', machine_type='washer')
+        self.c = Client(SERVER_NAME='localhost')
+
+    def _png(self, size_kb=1):
+        import io
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        # 1x1 valid PNG
+        data = bytes.fromhex(
+            '89504e470d0a1a0a0000000d4948445200000001000000010806000000'
+            '1f15c4890000000d49444154789c6360000002000155a2b6ea0000000049454e44ae426082')
+        if size_kb > 1:
+            data = data + bytes(size_kb * 1024)  # zero padding
+        return SimpleUploadedFile('fault.png', data, content_type='image/png')
+
+    def test_upload_saves_media_file_and_returns_url(self):
+        self.c.force_login(self.s)
+        r = self.c.post('/api/faults/report/', {
+            'machine': self.w.id, 'kind': 'faulty',
+            'description': 'Door latch broken badly.', 'photo_file': self._png(),
+        }, format='multipart')
+        self.assertEqual(r.status_code, 201, r.json())
+        f = FaultReport.objects.get(pk=r.json()['id'])
+        self.assertTrue(f.photo.startswith('/media/faults/'))
+        self.assertTrue(f.photo.endswith('.png'))
+        # the file exists on disk under MEDIA_ROOT
+        import os
+        from django.conf import settings
+        path = os.path.join(str(settings.MEDIA_ROOT), f.photo.replace('/media/', ''))
+        self.assertTrue(os.path.exists(path), path)
+        # machine went out of order
+        self.w.refresh_from_db()
+        self.assertEqual(self.w.status, Machine.Status.OUT_OF_ORDER)
+
+    def test_upload_rejects_non_image(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        bad = SimpleUploadedFile('bad.txt', b'not an image', content_type='text/plain')
+        self.c.force_login(self.s)
+        r = self.c.post('/api/faults/report/', {
+            'machine': self.w.id, 'kind': 'faulty',
+            'description': 'Something is off.', 'photo_file': bad,
+        }, format='multipart')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('image', str(r.json()))
+
+    def test_upload_rejects_oversized_file(self):
+        self.c.force_login(self.s)
+        r = self.c.post('/api/faults/report/', {
+            'machine': self.w.id, 'kind': 'faulty',
+            'description': 'Huge photo attached.', 'photo_file': self._png(size_kb=6200),
+        }, format='multipart')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('5 MB', str(r.json()))
+
+    def test_get_returns_only_own_reports_with_photo(self):
+        other = make_student('other@siswa.ukm.edu.my')
+        FaultReport.objects.create(
+            machine=self.w, reported_by=other, kind=FaultReport.Kind.FAULTY,
+            description="Someone else's report.", photo='/faults/washer-soap-overflow.png')
+        FaultReport.objects.create(
+            machine=Machine.objects.create(code='W2', machine_type='washer'),
+            reported_by=self.s, kind=FaultReport.Kind.FAULTY,
+            description='My own report.', photo='/faults/dryer-door-fault.png')
+        self.c.force_login(self.s)
+        r = self.c.get('/api/faults/report/')
+        self.assertEqual(r.status_code, 200)
+        rows = r.json()
+        self.assertEqual(len(rows), 1)  # only mine
+        self.assertEqual(rows[0]['photo'], '/faults/dryer-door-fault.png')
+        self.assertEqual(rows[0]['reported_by'], self.s.id)
+
+
+class FeedbackTests(TestCase):
+    """Star feedback: submission, validation, one-per-cycle, isolation from
+    FaultReport (never marks machines out of order)."""
+
+    def setUp(self):
+        self.s = make_student('rate@siswa.ukm.edu.my')
+        self.w = Machine.objects.create(code='W1', machine_type='washer')
+        self.usage = UsageRecord.objects.create(
+            user=self.s, machine=self.w, started_at=timezone.now() - timedelta(hours=1),
+            ended_at=timezone.now() - timedelta(minutes=15), fee_rm=self.w.fee_rm)
+        self.c = Client(SERVER_NAME='localhost')
+
+    def test_submit_and_list_own_feedback(self):
+        self.c.force_login(self.s)
+        r = self.c.post('/api/me/feedback/', {'rating': 4, 'comment': 'Smooth.',
+                                              'usage': self.usage.id})
+        self.assertEqual(r.status_code, 201, r.json())
+        self.assertEqual(r.json()['rating'], 4)
+        self.assertEqual(Feedback.objects.count(), 1)
+        r = self.c.get('/api/me/feedback/')
+        self.assertEqual(len(r.json()), 1)
+        self.assertEqual(r.json()[0]['username'], self.s.username)
+
+    def test_invalid_rating_rejected(self):
+        self.c.force_login(self.s)
+        for bad in (0, 6, 'three'):
+            r = self.c.post('/api/me/feedback/', {'rating': bad})
+            self.assertEqual(r.status_code, 400, bad)
+        # missing rating entirely
+        r = self.c.post('/api/me/feedback/', {})
+        self.assertEqual(r.status_code, 400)
+
+    def test_one_feedback_per_cycle(self):
+        self.c.force_login(self.s)
+        self.c.post('/api/me/feedback/', {'rating': 5, 'usage': self.usage.id})
+        r = self.c.post('/api/me/feedback/', {'rating': 3, 'usage': self.usage.id})
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(Feedback.objects.count(), 1)
+
+    def test_feedback_never_blocks_machine_or_creates_task(self):
+        self.c.force_login(self.s)
+        r = self.c.post('/api/me/feedback/', {
+            'rating': 1, 'comment': 'Terrible!', 'usage': self.usage.id,
+            'machine': self.w.id})
+        self.assertEqual(r.status_code, 201)
+        self.w.refresh_from_db()
+        self.assertEqual(self.w.status, Machine.Status.AVAILABLE)  # never OOO
+        self.assertEqual(FaultReport.objects.count(), 0)           # no crew task
+
+    def test_admin_stats_and_students_blocked_from_admin(self):
+        Feedback.objects.create(user=self.s, machine=self.w, rating=5)
+        Feedback.objects.create(user=self.s, machine=self.w, rating=3)
+        self.c.force_login(self.s)
+        r = self.c.get('/api/admin/feedback/')
+        self.assertEqual(r.status_code, 403)
+        owner = User.objects.create(username='owner@onlinelaundry.ukm.edu.my',
+                                    role=User.Role.OWNER, password='x')
+        self.c.force_login(owner)
+        r = self.c.get('/api/admin/feedback/')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()['stats']['total'], 2)
+        self.assertEqual(r.json()['stats']['average'], 4.0)

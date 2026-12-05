@@ -30,7 +30,7 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/admin/')
-      || url.pathname.startsWith('/static/')) return;
+      || url.pathname.startsWith('/static/') || url.pathname.startsWith('/media/')) return;
 
   // SPA navigation: network-first, offline fallback to cached shell
   if (event.request.mode === 'navigate' || event.request.destination === 'document') {

@@ -288,6 +288,27 @@ class HoldingBasketItem(models.Model):
         ordering = ["-moved_at"]
 
 
+class Feedback(models.Model):
+    """1-5 star service feedback after collecting laundry. Completely separate
+    from FaultReport: feedback NEVER takes a machine out of order and never
+    creates a maintenance task."""
+    user = models.ForeignKey("User", null=True, blank=True, on_delete=models.SET_NULL,
+                             related_name="feedbacks")
+    usage = models.ForeignKey("UsageRecord", null=True, blank=True, on_delete=models.SET_NULL)
+    machine = models.ForeignKey("Machine", null=True, blank=True, on_delete=models.SET_NULL)
+    rating = models.PositiveSmallIntegerField(choices=[(i, str(i)) for i in range(1, 6)])
+    comment = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            # one feedback per usage cycle
+            models.UniqueConstraint(fields=["usage"], condition=~models.Q(usage=None),
+                                    name="one_feedback_per_usage"),
+        ]
+
+
 class AuditLog(models.Model):
     actor = models.ForeignKey("User", null=True, blank=True, on_delete=models.SET_NULL)
     action = models.CharField(max_length=100)

@@ -21,6 +21,7 @@ import AccountActivity from './AccountActivity';
 import MachineCard, { StatusLegend } from '../components/MachineCard';
 import PricingTriangle from '../components/PricingTriangle';
 import PeakHoursCard from '../components/PeakHoursCard';
+import { FeedbackDialog } from '../components/StarRating';
 import { ShoppingBasket } from '@mui/icons-material';
 
 
@@ -90,6 +91,7 @@ function Board() {
   const [toast, setToast] = useState(null); // {severity, msg}
   const seenAlerts = useRef(new Set());
   const [dialog, setDialog] = useState(null); // {type:'your_turn'|'cycle_end', machine}
+  const [feedback, setFeedback] = useState(null); // {machineCode, usageId}
   const statusSnapshot = useRef({});          // machine code -> status, for change highlight
   const [changedCodes, setChangedCodes] = useState(() => new Set());
 
@@ -167,6 +169,11 @@ function Board() {
     try {
       await api.post(`/machines/${m.id}/collect/`);
       setToast({ severity: 'success', msg: 'Thanks for collecting on time!' });
+      // find this cycle's usage record id for the feedback dialog
+      const { data: usage } = await api.get('/me/usage/').catch(() => ({ data: [] }));
+      const mine = usage.find((u) => u.machine === m.id && !u.collected_at)
+        || usage.find((u) => u.machine === m.id);
+      setFeedback({ machineCode: m.code, usageId: mine ? mine.id : null });
     } catch (e) {
       setToast({ severity: 'error', msg: e?.response?.data?.detail || 'Could not confirm collection.' });
     }
@@ -339,6 +346,13 @@ function Board() {
         </Box>
       </Box>
 
+      <FeedbackDialog
+        open={!!feedback}
+        onClose={() => setFeedback(null)}
+        machineCode={feedback?.machineCode}
+        usageId={feedback?.usageId}
+        onSubmit={async (payload) => { await api.post('/me/feedback/', payload); }}
+      />
       <PaymentDialog machine={payMachine} onClose={() => setPayMachine(null)}
         onDone={(msg, sev) => { setPayMachine(null); setToast({ severity: sev || 'success', msg }); load(); }} />
       <Snackbar open={!!toast} autoHideDuration={5000} onClose={() => setToast(null)}

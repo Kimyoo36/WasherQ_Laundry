@@ -29,12 +29,13 @@ from rest_framework.views import APIView
 from .models import (
     User, Machine, QueueEntry, UsageRecord, Payment, Penalty, Voucher,
     FaultReport, LoginActivity, AuditLog, Notification, WalletTransaction,
-    PushSubscription, HoldingBasketItem,
+    PushSubscription, HoldingBasketItem, Feedback,
 )
 from .serializers import (
     UserSerializer, RegisterSerializer, MachineSerializer, QueueSerializer,
     UsageSerializer, PaymentSerializer, PenaltySerializer, VoucherSerializer,
     FaultSerializer, LoginActivitySerializer, AuditLogSerializer,
+    FeedbackSerializer,
 )
 from . import engine
 
@@ -550,11 +551,53 @@ def alerts(request):
     return Response(out)
 
 
-class ReportFaultView(generics.CreateAPIView):
+ALLOWED_IMAGE_TYPES = ('image/jpeg', 'image/png', 'image/webp')
+MAX_PHOTO_MB = 5
+
+
+def save_fault_photo(upload):
+    """Validate and store an uploaded fault photo under MEDIA_ROOT/faults/.
+    Returns the public URL path (/media/faults/<uuid>.<ext>)."""
+    import os as _os
+    import uuid as _uuid
+    from django.core.files.storage import default_storage
+
+    if upload.content_type not in ALLOWED_IMAGE_TYPES:
+        raise ValueError('Photo must be a JPEG, PNG or WebP image.')
+    if upload.size > MAX_PHOTO_MB * 1024 * 1024:
+        raise ValueError('Photo must be %d MB or smaller.' % MAX_PHOTO_MB)
+    ext = {
+        'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp',
+    }[upload.content_type]
+    name = 'faults/%s%s' % (_uuid.uuid4().hex, ext)
+    default_storage.save(name, upload)
+    return settings.MEDIA_URL + name
+
+
+class ReportFaultView(generics.ListCreateAPIView):
+    """GET: the logged-in student's own fault reports.
+    POST: create a report (JSON or multipart with a photo_file image)."""
     permission_classes = [IsAuthenticated]
     serializer_class = FaultSerializer
 
-    def perform_create(self, serializer):
+    def get_queryset(self):
+        return FaultReport.objects.filter(reported_by=self.request.user)
+
+    def create(self, request, *args, **kwargs):
+        # multipart (photo_file / photo) or plain JSON both work
+        data = request.data.dict() if hasattr(request.data, 'dict') else dict(request.data)
+        upload = request.FILES.get('photo_file') or request.FILES.get('photo')
+        if upload is None and isinstance(data.get('photo'), str) and not data.get('photo'):
+            data.pop('photo', None)
+        serializer = self.get_serializer(data=data)
+        serializer.is_valid(raise_exception=True)
+        photo_url = None
+        if upload is not None:
+            try:
+                photo_url = save_fault_photo(upload)
+            except ValueError as e:
+                return Response({'photo_file': [str(e)]}, 400)
+            serializer.validated_data['photo'] = photo_url
         with transaction.atomic():
             # capture the running state BEFORE FaultReport.save() flips the
             # machine to OUT_OF_ORDER, then refund the interrupted cycle
@@ -565,6 +608,8 @@ class ReportFaultView(generics.CreateAPIView):
             audit(self.request.user, 'report_fault', f.machine.code, f.description[:120])
             if f.kind == FaultReport.Kind.FAULTY and was_in_use:
                 engine.refund_faulted_cycle(machine, actor=self.request.user)
+        out = FaultSerializer(f).data
+        return Response(out, status=201)
 
 
 # ---------------------------------------------------------------- crew
@@ -1156,3 +1201,62 @@ def push_key(request):
     """Public VAPID key for web-push subscription. Empty in dev -> the client
     falls back to in-app notifications."""
     return Response({'public_key': getattr(settings, 'VAPID_PUBLIC_KEY', '')})
+
+
+# ---------------------------------------------------------------- feedback
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated, NotSuspended])
+def feedback_view(request):
+    """Student star feedback. POST: rate a completed cycle (1-5 stars + comment).
+    Feedback is service quality only — it never marks machines out of order
+    and never creates crew tasks."""
+    me = request.user
+    if request.method == 'GET':
+        qs = Feedback.objects.filter(user=me)
+        return Response(FeedbackSerializer(qs, many=True).data)
+
+    rating = request.data.get('rating')
+    try:
+        rating = int(rating)
+    except (TypeError, ValueError):
+        return Response({'rating': ['Rating must be a number 1-5.']}, 400)
+    if not 1 <= rating <= 5:
+        return Response({'rating': ['Rating must be between 1 and 5.']}, 400)
+    comment = (request.data.get('comment') or '').strip()[:1000]
+
+    usage = None
+    usage_id = request.data.get('usage')
+    if usage_id:
+        usage = UsageRecord.objects.filter(pk=usage_id, user=me).first()
+        if not usage:
+            return Response({'usage': ['Usage record not found.']}, 400)
+        if Feedback.objects.filter(usage=usage).exists():
+            return Response({'detail': 'You already rated this cycle.'}, 409)
+
+    machine = None
+    machine_id = request.data.get('machine')
+    if machine_id:
+        machine = Machine.objects.filter(pk=machine_id).first()
+
+    fb = Feedback.objects.create(user=me, usage=usage, machine=machine,
+                                 rating=rating, comment=comment)
+    return Response(FeedbackSerializer(fb).data, 201)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def feedback_admin(request):
+    if request.user.role != User.Role.OWNER:
+        return Response({'detail': 'Owner access only.'}, 403)
+    qs = Feedback.objects.select_related('user', 'machine')
+    from django.db.models import Avg, Count
+    stats = qs.aggregate(avg=Avg('rating'), total=Count('id'))
+    return Response({
+        'stats': {
+            'average': round(stats['avg'] or 0, 2),
+            'total': stats['total'],
+            'by_rating': {str(i): qs.filter(rating=i).count() for i in range(1, 6)},
+        },
+        'items': FeedbackSerializer(qs[:200], many=True).data,
+    })

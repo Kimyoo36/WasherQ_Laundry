@@ -6,6 +6,7 @@ import {
 } from '@mui/material';
 import { Build, WifiOff, CheckCircle, Engineering, ShoppingBasket } from '@mui/icons-material';
 import api from '../api';
+import FaultPhotoThumb from '../components/FaultPhotoThumb';
 
 const fmtDT = (iso) => iso ? new Date(iso).toLocaleString([], {
   day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
@@ -144,6 +145,11 @@ export default function CrewTasks() {
                   </Button>
                 </Stack>
               </Stack>
+              {f.photo && (
+                <Box mt={1.5}>
+                  <FaultPhotoThumb src={f.photo} alt={`Fault photo for ${f.machine_code}`} size={72} />
+                </Box>
+              )}
               <Typography mt={1.5} fontSize={14}>{f.description}</Typography>
               <Typography variant="caption" color="text.secondary" mt={0.5} display="block">
                 Reported by {f.reporter || '—'} · {fmtDT(f.created_at)}
@@ -165,13 +171,17 @@ export default function CrewTasks() {
           <TableContainer component={Card} variant="outlined" sx={{ borderRadius: 3 }}>
             <Table size="small">
               <TableHead>
-                <TableRow><TableCell>Machine</TableCell><TableCell>Description</TableCell>
+                <TableRow><TableCell>Machine</TableCell><TableCell>Photo</TableCell>
+                  <TableCell>Description</TableCell>
                   <TableCell>Resolved</TableCell><TableCell>Notes</TableCell></TableRow>
               </TableHead>
               <TableBody>
                 {data.resolved.map((f) => (
                   <TableRow key={f.id}>
                     <TableCell sx={{ fontWeight: 700 }}>{f.machine_code}</TableCell>
+                    <TableCell>
+                      {f.photo ? <FaultPhotoThumb src={f.photo} alt={`Fault photo for ${f.machine_code}`} size={40} /> : '—'}
+                    </TableCell>
                     <TableCell sx={{ maxWidth: 260 }}>{f.description}</TableCell>
                     <TableCell>{fmtDT(f.resolved_at)}</TableCell>
                     <TableCell sx={{ maxWidth: 260 }}>{f.resolution_notes || '—'}</TableCell>

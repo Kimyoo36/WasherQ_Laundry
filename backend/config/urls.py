@@ -1,3 +1,5 @@
+from django.conf import settings
+from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import path
 from core import views
@@ -29,6 +31,10 @@ urlpatterns = [
     path('api/alerts/', views.alerts),
     path('api/faults/report/', views.ReportFaultView.as_view()),
 
+    # feedback
+    path('api/me/feedback/', views.feedback_view),
+    path('api/admin/feedback/', views.feedback_admin),
+
     # wallet + push + basket + peak hours
     path('api/me/wallet/', views.wallet_view),
     path('api/me/wallet/topup/', views.wallet_topup),
@@ -59,3 +65,6 @@ urlpatterns = [
     path('api/admin/audit/', views.AuditLogView.as_view()),
     path('api/admin/crew/', views.crew_list),
 ]
+
+if settings.DEBUG:
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

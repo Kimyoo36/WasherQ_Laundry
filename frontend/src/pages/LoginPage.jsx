@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import {
   Box, Card, CardContent, TextField, Button, Typography, Link, Checkbox,
-  FormControlLabel, InputAdornment, IconButton, Alert, Divider, Stack,
+  FormControlLabel, InputAdornment, IconButton, Alert, Divider, Stack, Tooltip,
   LinearProgress, Avatar, useMediaQuery, Chip, Grid,
 } from '@mui/material';
 import {
   Visibility, VisibilityOff, LocalLaundryService, AdminPanelSettings,
   School, ArrowBack, CheckCircle, Timer, GridOn, Dry, ReportProblem,
+  LightMode, DarkMode,
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
@@ -16,7 +17,7 @@ import PricingTriangle from '../components/PricingTriangle';
 import { alpha } from '@mui/material/styles';
 
 // mode: 'login' | 'signup' | 'admin'
-export default function LoginPage({ flash }) {
+export default function LoginPage({ flash, dark, onToggleDark }) {
   const [mode, setMode] = useState('login');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
@@ -120,6 +121,11 @@ export default function LoginPage({ flash }) {
     }}>
       {/* ---------- top nav ---------- */}
       <Box component="header" sx={{ px: { xs: 2, md: 4 }, py: 1.5, display: 'flex', alignItems: 'center', gap: 1.5 }}>
+        <Tooltip title={dark ? 'Light mode' : 'Dark mode'}>
+          <IconButton onClick={onToggleDark} aria-label="Toggle dark mode">
+            {dark ? <LightMode /> : <DarkMode />}
+          </IconButton>
+        </Tooltip>
         <Avatar sx={{ bgcolor: 'primary.main' }}><LocalLaundryService fontSize="small" /></Avatar>
         <Box sx={{ flexGrow: 1, minWidth: 0 }}>
           <Typography fontWeight={700} noWrap sx={{ fontSize: { xs: 15, md: 17 } }}>
@@ -402,14 +408,18 @@ function DemoAccountsPanel({ demo, picked, visible, adminMode, onPick }) {
               sx={{
                 cursor: 'pointer', borderRadius: 2, py: 0,
                 borderColor: picked === u.username ? 'primary.main' : 'divider',
-                bgcolor: (t) => (picked === u.username ? t.palette.primary.light : t.palette.background.paper),
+                bgcolor: (t) => (picked === u.username
+                  ? alpha(t.palette.primary.main, 0.14)
+                  : t.palette.background.paper),
                 '&:hover': { borderColor: 'primary.light' },
               }}>
               <CardContent sx={{ py: 1, '&:last-child': { pb: 1 }, display: 'flex',
                 alignItems: 'center', gap: 1.5 }}>
                 <Avatar sx={{ width: 32, height: 32, fontSize: 13, fontWeight: 700,
-                  bgcolor: (t) => (picked === u.username ? t.palette.primary.main : t.palette.primary.light),
-                  color: picked === u.username ? '#fff' : 'primary.800' }}>
+                  bgcolor: (t) => (picked === u.username
+                    ? t.palette.primary.main
+                    : alpha(t.palette.primary.main, 0.16)),
+                  color: (t) => (picked === u.username ? '#fff' : t.palette.primary.main) }}>
                   {u.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}
                 </Avatar>
                 <Box sx={{ minWidth: 0 }}>

@@ -3,6 +3,7 @@ import {
   Button, Chip, Dialog, DialogTitle, DialogContent, DialogActions, Alert,
 } from '@mui/material';
 import LocalLaundryServiceIcon from '@mui/icons-material/LocalLaundryService';
+import FeedbackIcon from '@mui/icons-material/Feedback';
 import DarkModeIcon from '@mui/icons-material/DarkMode';
 import LightModeIcon from '@mui/icons-material/LightMode';
 import LogoutIcon from '@mui/icons-material/Logout';
@@ -11,6 +12,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth';
 import api from '../api';
 import PushToggle from './PushToggle';
+import { FeedbackDialog } from './StarRating';
 
 const IDLE_LIMIT_MS = 30 * 60 * 1000;      // auto logout after 30 min
 const IDLE_WARN_MS = 28 * 60 * 1000;       // warn at 28 min
@@ -21,6 +23,7 @@ export default function AppLayout({ dark, onToggleDark, children }) {
   const { user, setUser } = useAuth();
   const navigate = useNavigate();
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [warnOpen, setWarnOpen] = useState(false);
   const [loggedOutMsg, setLoggedOutMsg] = useState(false);
   const lastActivity = useRef(Date.now());
@@ -127,6 +130,14 @@ export default function AppLayout({ dark, onToggleDark, children }) {
               <PushToggle />
             </Box>
           )}
+          {user?.role === 'student' && (
+            <Tooltip title="Give feedback">
+              <IconButton onClick={() => setFeedbackOpen(true)}
+                aria-label="Give feedback" sx={{ flexShrink: 0 }}>
+                <FeedbackIcon />
+              </IconButton>
+            </Tooltip>
+          )}
           <Tooltip title={dark ? 'Light mode' : 'Dark mode'}>
             <IconButton onClick={onToggleDark} aria-label="toggle dark mode" sx={{ flexShrink: 0 }}>
               {dark ? <LightModeIcon /> : <DarkModeIcon />}
@@ -167,6 +178,15 @@ export default function AppLayout({ dark, onToggleDark, children }) {
           </Button>
         </DialogActions>
       </Dialog>
+
+      {/* star feedback (students) */}
+      {user?.role === 'student' && (
+        <FeedbackDialog
+          open={feedbackOpen}
+          onClose={() => setFeedbackOpen(false)}
+          onSubmit={async (payload) => { await api.post('/me/feedback/', payload); }}
+        />
+      )}
 
       {/* inactivity warning: 2 minutes left */}
       <Dialog open={warnOpen} maxWidth="xs" fullWidth>
