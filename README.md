@@ -38,8 +38,8 @@ cd backend
 python -m venv .venv && .venv/Scripts/activate    # optional
 pip install -r requirements.txt
 python manage.py migrate
-python manage.py seed          # 9 demo accounts + 14 days of history
-python manage.py test core     # 14 backend tests (pricing, combo, wallet, basket…)
+python manage.py seed          # DEMO ONLY: demo accounts + history (local/testing)
+python manage.py test core     # backend tests (pricing, combo, wallet, basket…)
 python manage.py runserver 8000
 
 # 2. frontend (http://localhost:5173)
@@ -48,24 +48,29 @@ npm install                    # use node-portable/node-v22.14.0-win-x64 if no s
 npm run dev
 ```
 
-### Demo accounts
+### Production initialization
 
-Demo accounts (all use password `Demo@1234`) — click a card in the login page
-**Demo Accounts panel** to autofill. Student mode shows the 6 students; admin
-mode shows the owner and 2 crew. Panel is controlled by `SHOW_DEMO_ACCOUNTS`
-(default true in dev, **must be false in production**; accounts removed before launch).
+The demo accounts panel, the `/api/public/demo-accounts/` endpoint, the
+hardcoded `Demo@1234` list and the bot simulation are **removed from the
+codebase**. `SHOW_DEMO_ACCOUNTS` / `LAUNDRY_SIMULATION` default to `false`
+and only work as dev opt-ins via environment variables.
 
-| Role | Login | Demo state |
-|------|-------|------------|
-| Student | `aisyah.rahman@siswa.ukm.edu.my` (A187001) | New account |
-| Student | `daniel.lim@siswa.ukm.edu.my` (A187002) | Active booking on a washer |
-| Student | `nurul.huda@siswa.ukm.edu.my` (A187003) | 9 uses — next cycle issues the RM1 voucher |
-| Student | `farid.hakim@siswa.ukm.edu.my` (A187004) | Has 1 claimed RM1 voucher |
-| Student | `siti.mariam@siswa.ukm.edu.my` (A187005) | Queued on a dryer at position 2 |
-| Student | `kevin.tan@siswa.ukm.edu.my` (A187006) | Has 1 unpaid RM1 late penalty |
-| Owner | `owner@onlinelaundry.ukm.edu.my` | Admin dashboard |
-| Crew | `hafiz.crew@onlinelaundry.ukm.edu.my` | Fault tasks |
-| Crew | `rosnah.crew@onlinelaundry.ukm.edu.my` | Fault tasks |
+```bash
+# clean production start: 0 students, 1 Owner admin, 10 available machines
+ADMIN_EMAIL=owner@onlinelaundry.ukm.edu.my \
+ADMIN_PASSWORD=<strong-password> \
+python manage.py init_production
+```
+
+`init_production` wipes all demo/transactional data, deletes every non-owner
+user, creates the single Owner admin (`ADMIN_EMAIL`/`ADMIN_PASSWORD` from the
+environment, or `--password` for local prep — a generated password is printed
+with a change-it warning), and resets W1–W5 (RM 5) + D1–D5 (RM 6) to
+available. `manage.py seed` still exists for local demos and automated tests —
+never run it on the live server.
+
+For local DEMO mode (demo accounts + bot traffic), set
+`SHOW_DEMO_ACCOUNTS=true LAUNDRY_SIMULATION=true` and run `manage.py seed`.
 
 ## Screens and navigation flow
 

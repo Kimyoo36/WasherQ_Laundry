@@ -13,7 +13,6 @@ urlpatterns = [
     path('api/auth/logout/', views.LogoutView.as_view()),
     path('api/auth/register/', views.RegisterView.as_view()),
     path('api/public/board/', views.public_board),
-    path('api/public/demo-accounts/', views.demo_accounts),
 
     # student
     path('api/board/', views.board),

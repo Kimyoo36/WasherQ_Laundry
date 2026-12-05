@@ -39,10 +39,7 @@ export default function LoginPage({ flash, dark, onToggleDark }) {
   // live mini preview of the laundry room
   useEffect(() => {
     api.get('/public/board/').then(({ data }) => setPreview(data)).catch(() => {});
-    api.get('/public/demo-accounts/').then(({ data }) => setDemo(data)).catch(() => {});
   }, []);
-  const [demo, setDemo] = useState(null);
-  const [demoPicked, setDemoPicked] = useState('');
 
   const go = (redirect) => navigate(redirect, { replace: true });
 
@@ -377,78 +374,8 @@ export default function LoginPage({ flash, dark, onToggleDark }) {
           </CardContent>
         </Card>
 
-        {/* ---------- demo accounts autofill panel ---------- */}
-        {demo?.enabled && (
-          <Card variant="outlined" sx={{ width: '100%', maxWidth: 420, mt: 2, borderRadius: 4 }}>
-            <DemoAccountsPanel
-              demo={demo} picked={demoPicked}
-              visible={mode !== 'signup'}
-              adminMode={mode === 'admin'}
-              onPick={(u) => {
-                setDemoPicked(u.username);
-                setLoginForm((f) => ({ ...f, username: u.username, password: demo.password }));
-              }}
-            />
-          </Card>
-        )}
       </Box>
     </Box>
-  );
-}
-
-function DemoAccountsPanel({ demo, picked, visible, adminMode, onPick }) {
-  const [open, setOpen] = useState(true);
-  if (!visible) return null;
-  const users = adminMode
-    ? demo.users.filter((u) => u.role !== 'student')
-    : demo.users.filter((u) => u.role === 'student');
-  return (
-    <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
-      <Stack direction="row" alignItems="center" spacing={1} sx={{ cursor: 'pointer' }}
-        onClick={() => setOpen(!open)}>
-        <Typography variant="subtitle2" fontWeight={700}>Demo Accounts</Typography>
-        <Box sx={{ flexGrow: 1 }} />
-        <Chip size="small" label={open ? 'Hide' : 'Show'} variant="outlined" />
-      </Stack>
-      {open && <>
-        <Stack spacing={0.75} mt={1.25}>
-          {users.map((u) => (
-            <Card key={u.username} variant="outlined" onClick={() => onPick(u)}
-              sx={{
-                cursor: 'pointer', borderRadius: 2, py: 0,
-                borderColor: picked === u.username ? 'primary.main' : 'divider',
-                bgcolor: (t) => (picked === u.username
-                  ? alpha(t.palette.primary.main, 0.14)
-                  : t.palette.background.paper),
-                '&:hover': { borderColor: 'primary.light' },
-              }}>
-              <CardContent sx={{ py: 1, '&:last-child': { pb: 1 }, display: 'flex',
-                alignItems: 'center', gap: 1.5 }}>
-                <Avatar sx={{ width: 32, height: 32, fontSize: 13, fontWeight: 700,
-                  bgcolor: (t) => (picked === u.username
-                    ? t.palette.primary.main
-                    : alpha(t.palette.primary.main, 0.16)),
-                  color: (t) => (picked === u.username ? '#fff' : t.palette.primary.main) }}>
-                  {u.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}
-                </Avatar>
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography variant="body2" fontWeight={700} noWrap>{u.name}</Typography>
-                  <Typography variant="caption" color="text.secondary" noWrap
-                    sx={{ display: 'block' }}>{u.note}</Typography>
-                </Box>
-                <Box sx={{ flexGrow: 1 }} />
-                <Chip size="small" label={u.role === 'owner' ? 'Admin' : u.role === 'crew' ? 'Crew' : 'Student'}
-                  color={u.role === 'student' ? 'default' : 'primary'} variant="outlined" />
-              </CardContent>
-            </Card>
-          ))}
-        </Stack>
-        <Typography variant="caption" color="text.secondary" mt={1.25} display="block">
-          Click a sample to autofill. Password for all demo accounts: <b>{demo.password}</b>.
-          Demo accounts for testing only.
-        </Typography>
-      </>}
-    </CardContent>
   );
 }
 

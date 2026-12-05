@@ -197,35 +197,6 @@ def public_board(request):
     })
 
 
-DEMO_USERS = [
-    # username, name, role, note
-    ('aisyah.rahman@siswa.ukm.edu.my', 'Aisyah Rahman', 'student', 'New account'),
-    ('daniel.lim@siswa.ukm.edu.my', 'Daniel Lim', 'student', 'Active booking on a washer'),
-    ('nurul.huda@siswa.ukm.edu.my', 'Nurul Huda', 'student', 'Next cycle issues the RM1 voucher'),
-    ('farid.hakim@siswa.ukm.edu.my', 'Farid Hakim', 'student', 'Has 1 claimed RM1 voucher'),
-    ('siti.mariam@siswa.ukm.edu.my', 'Siti Mariam', 'student', 'Queued on a dryer at position 2'),
-    ('kevin.tan@siswa.ukm.edu.my', 'Kevin Tan', 'student', 'Has 1 unpaid RM1 late penalty'),
-    ('owner@onlinelaundry.ukm.edu.my', 'Encik Razak', 'owner', 'Owner'),
-    ('hafiz.crew@onlinelaundry.ukm.edu.my', 'Hafiz Ismail', 'crew', 'Maintenance Crew'),
-    ('rosnah.crew@onlinelaundry.ukm.edu.my', 'Rosnah Yusof', 'crew', 'Maintenance Crew'),
-]
-
-
-@api_view(['GET'])
-@permission_classes([AllowAny])
-def demo_accounts(request):
-    """Demo accounts for the login page autofill panel.
-    Disabled in production via SHOW_DEMO_ACCOUNTS=false."""
-    if not settings.SHOW_DEMO_ACCOUNTS:
-        return Response({'enabled': False, 'users': []}, status=404)
-    return Response({
-        'enabled': True,
-        'password': 'Demo@1234',
-        'users': [{'username': u, 'name': n, 'role': r, 'note': note}
-                  for u, n, r, note in DEMO_USERS],
-    })
-
-
 def email_alert(user, subject, message):
     """Critical alerts by email (cycle ended, penalty warning).
     Console backend in dev; SMTP in production (see settings EMAIL)."""

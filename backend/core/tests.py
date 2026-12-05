@@ -628,11 +628,10 @@ class PreDeploymentHardeningTests(TestCase):
                                          role=User.Role.OWNER, password='x')
         self.c = Client(SERVER_NAME='localhost')
 
-    def test_demo_accounts_endpoint_404_when_disabled(self):
-        from django.test import override_settings
-        with override_settings(SHOW_DEMO_ACCOUNTS=False):
-            r = self.c.get('/api/public/demo-accounts/')
-            self.assertEqual(r.status_code, 404)
+    def test_demo_accounts_endpoint_removed(self):
+        # the endpoint no longer exists at all (removed from urls)
+        r = self.c.get('/api/public/demo-accounts/')
+        self.assertEqual(r.status_code, 404)
 
     def test_upload_rejects_disguised_script(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
@@ -705,3 +704,94 @@ class PreDeploymentHardeningTests(TestCase):
         self.assertEqual(r.status_code, 403)
         w.refresh_from_db()
         self.assertEqual(w.status, Machine.Status.AVAILABLE)
+
+
+class InitProductionTests(TestCase):
+    """The production initializer: exactly 1 owner, 0 students, 10 machines."""
+
+    def test_init_production_clean_state(self):
+        from django.core.management import call_command
+        # pre-populate with demo noise
+        make_student('noise@siswa.ukm.edu.my')
+        from core.models import (User, Machine, UsageRecord, Feedback, Notification,
+                                 HoldingBasketItem, LoginActivity)
+        m = Machine.objects.create(code='WN', machine_type='washer')
+        UsageRecord.objects.create(user=User.objects.exclude(role='owner').first(),
+                                   machine=m, started_at=timezone.now(), fee_rm=m.fee_rm)
+        Notification.objects.create(user=User.objects.exclude(role='owner').first(),
+                                    kind='cycle_end', message='x')
+        HoldingBasketItem.objects.create(user=User.objects.exclude(role='owner').first(),
+                                        basket_number=1)
+        Feedback.objects.create(user=User.objects.exclude(role='owner').first(), rating=5)
+        LoginActivity.objects.create(username='noise', action='login')
+
+        import os
+        from django.test import override_settings
+        with override_settings():
+            os.environ['ADMIN_EMAIL'] = 'boss@university.edu'
+            os.environ['ADMIN_PASSWORD'] = 'Str0ng-Pr0d-Pass'
+            call_command('init_production', verbosity=0)
+            os.environ.pop('ADMIN_EMAIL')
+            os.environ.pop('ADMIN_PASSWORD')
+
+        self.assertEqual(User.objects.count(), 1)
+        owner = User.objects.get()
+        self.assertEqual(owner.role, User.Role.OWNER)
+        self.assertEqual(owner.username, 'boss@university.edu')
+        self.assertTrue(owner.is_staff and owner.is_superuser)
+        self.assertTrue(owner.check_password('Str0ng-Pr0d-Pass'))
+        self.assertEqual(User.objects.filter(role=User.Role.STUDENT).count(), 0)
+        self.assertEqual(User.objects.filter(role=User.Role.CREW).count(), 0)
+
+        self.assertEqual(Machine.objects.count(), 10)
+        self.assertEqual(Machine.objects.filter(status=Machine.Status.AVAILABLE).count(), 10)
+        washers = Machine.objects.filter(machine_type='washer')
+        dryers = Machine.objects.filter(machine_type='dryer')
+        self.assertTrue(all(w.fee_rm == Decimal('5.00') and w.cycle_minutes == 45 for w in washers))
+        self.assertTrue(all(d.fee_rm == Decimal('6.00') and d.cycle_minutes == 35 for d in dryers))
+        self.assertTrue(all(m.current_user is None and m.hold_expires_at is None
+                            and m.cycle_started_at is None and m.demo_offline is False
+                            for m in Machine.objects.all()))
+        # transactional tables wiped
+        for model in (UsageRecord, Feedback, Notification, HoldingBasketItem, LoginActivity):
+            self.assertEqual(model.objects.count(), 0, model.__name__)
+
+    def test_empty_dashboard_renders_with_zero_data(self):
+        """Owner dashboard must not crash / NaN with a completely empty DB."""
+        from django.core.management import call_command
+        call_command('init_production', verbosity=0, password='x' * 12)
+        owner = User.objects.get()
+        c = Client(SERVER_NAME='localhost')
+        c.force_login(owner)
+        r = c.get('/api/admin/dashboard/')
+        self.assertEqual(r.status_code, 200)
+        cards = r.json()['cards']
+        self.assertEqual(cards['uses_today'], 0)
+        self.assertEqual(cards['utilisation_pct'], 0.0)
+        self.assertEqual(cards['penalties_rm'], 0.0)
+        self.assertEqual(cards['vouchers_issued'], 0)
+        self.assertEqual(cards['open_faults'], 0)
+        self.assertEqual(cards['students'], 0)
+        # charts: 15 hour buckets, no None/NaN
+        self.assertEqual(len(r.json()['charts']['peak_hours']['values']), 15)
+        self.assertTrue(all(v == 0 for v in r.json()['charts']['usage_per_day']['values']))
+        # admin lists render empty (not 500)
+        for path in ('/api/admin/penalties/', '/api/admin/vouchers/',
+                     '/api/admin/faults/', '/api/admin/audit/', '/api/admin/students/'):
+            resp = c.get(path)
+            self.assertEqual(resp.status_code, 200, path)
+            self.assertEqual(resp.json(), [], path)
+        # feedback stats endpoint handles zero rows
+        r = c.get('/api/admin/feedback/')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()['stats']['total'], 0)
+
+    def test_public_board_all_available(self):
+        from django.core.management import call_command
+        call_command('init_production', verbosity=0, password='x' * 12)
+        c = Client(SERVER_NAME='localhost')
+        r = c.get('/api/public/board/')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()['washers_available'], 5)
+        self.assertEqual(r.json()['dryers_available'], 5)
+        self.assertEqual(len(r.json()['machines']), 10)
