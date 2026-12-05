@@ -2,7 +2,6 @@ import {
   AppBar, Toolbar, Typography, Box, IconButton, Tooltip, Avatar,
   Button, Chip, Dialog, DialogTitle, DialogContent, DialogActions, Alert,
 } from '@mui/material';
-import LocalLaundryServiceIcon from '@mui/icons-material/LocalLaundryService';
 import FeedbackIcon from '@mui/icons-material/Feedback';
 import DarkModeIcon from '@mui/icons-material/DarkMode';
 import LightModeIcon from '@mui/icons-material/LightMode';
@@ -94,9 +93,9 @@ export default function AppLayout({ dark, onToggleDark, children }) {
       <AppBar position="sticky" elevation={0} color="inherit"
         sx={{ borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper' }}>
         <Toolbar sx={{ gap: 1.5 }}>
-          <Avatar sx={{ bgcolor: 'primary.main', width: 38, height: 38 }}>
-            <LocalLaundryServiceIcon fontSize="small" />
-          </Avatar>
+          <Box component="img" src="/favicon.png" alt="Online Laundry UKM logo"
+            sx={{ width: 38, height: 38, borderRadius: '50%', flexShrink: 0,
+              border: 1, borderColor: 'divider' }} />
           <Box sx={{ flexGrow: 1, minWidth: 0 }}>
             <Typography variant="subtitle1" fontWeight={700} noWrap sx={{ lineHeight: 1.2 }}>
               Online Laundry UKM

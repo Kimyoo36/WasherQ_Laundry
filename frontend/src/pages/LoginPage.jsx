@@ -125,7 +125,9 @@ export default function LoginPage({ flash, dark, onToggleDark }) {
             {dark ? <LightMode /> : <DarkMode />}
           </IconButton>
         </Tooltip>
-        <Avatar sx={{ bgcolor: 'primary.main' }}><LocalLaundryService fontSize="small" /></Avatar>
+        <Box component="img" src="/favicon.png" alt="Online Laundry UKM logo"
+          sx={{ width: 44, height: 44, borderRadius: '50%', flexShrink: 0,
+            border: 1, borderColor: 'divider' }} />
         <Box sx={{ flexGrow: 1, minWidth: 0 }}>
           <Typography fontWeight={700} noWrap sx={{ fontSize: { xs: 13, md: 17 } }}>
             Online Laundry Universiti Kebangsaan Malaysia
