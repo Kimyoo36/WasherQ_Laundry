@@ -1,7 +1,33 @@
 import re
 
+from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.validators import validate_email as django_validate_email
 from rest_framework import serializers
+
+# Any standard university/academic email domain: *.edu, *.edu.<cc>, *.ac.<cc>,
+# plus Malaysian public universities that don't use .edu.my (usm/utm/unimas/upnm).
+UNIVERSITY_EMAIL_RE = re.compile(
+    r'^[^@\s]+@(([a-z0-9-]+\.)+(edu(\.[a-z]{2})?|ac\.[a-z]{2})|([a-z0-9-]+\.)*(usm|utm|unimas|upnm)\.my)$',
+    re.IGNORECASE,
+)
+
+# University-agnostic student/matric ID: UKM A187001, UiTM 2023123456,
+# UTM A21EC0012, UM U2101234, USM 154321, etc.
+STUDENT_ID_RE = re.compile(r'^[A-Z0-9][A-Z0-9/-]{3,19}$')
+
+
+def _extra_domains():
+    return [d.lstrip('.').lower() for d in
+            getattr(settings, 'EXTRA_STUDENT_EMAIL_DOMAINS', [])]
+
+
+def is_university_email(email):
+    value = email.strip().lower()
+    domain = value.rsplit('@', 1)[-1]
+    if any(domain == d or domain.endswith('.' + d) for d in _extra_domains()):
+        return True
+    return bool(UNIVERSITY_EMAIL_RE.match(value))
 from django.contrib.auth import password_validation
 from .models import (
     User, Machine, QueueEntry, UsageRecord, Payment,
@@ -31,10 +57,14 @@ class RegisterSerializer(serializers.ModelSerializer):
 
     def validate_email(self, value):
         value = value.strip().lower()
-        allowed = ('@ukm.edu.my', '@student.ukm.edu.my', '@siswa.ukm.edu.my')
-        if not value.endswith(allowed):
+        try:
+            django_validate_email(value)
+        except DjangoValidationError:
+            raise serializers.ValidationError('Enter a valid email address.')
+        if not is_university_email(value):
             raise serializers.ValidationError(
-                'Use your UKM email address (@ukm.edu.my, @student.ukm.edu.my or @siswa.ukm.edu.my).')
+                'Use a valid university student email '
+                '(e.g. @siswa.ukm.edu.my, @student.usm.my, @university.edu, or @university.ac.uk).')
         if User.objects.filter(username=value).exists():
             raise serializers.ValidationError('An account with this email already exists.')
         return value
@@ -42,9 +72,11 @@ class RegisterSerializer(serializers.ModelSerializer):
     def validate_matric_number(self, value):
         value = value.strip().upper()
         if not value:
-            raise serializers.ValidationError('Matric number is required.')
-        if not re.fullmatch(r'A[0-9]{6}', value):
-            raise serializers.ValidationError('Matric number looks like A187001 (letter A followed by 6 digits).')
+            raise serializers.ValidationError('Student / Matric ID is required.')
+        if not STUDENT_ID_RE.match(value):
+            raise serializers.ValidationError(
+                'Student / Matric ID must be 4 to 20 letters or numbers '
+                '(e.g. A187001, 2023123456, or A21EC0012).')
         if User.objects.filter(matric_number=value).exists():
             raise serializers.ValidationError('This matric number is already registered.')
         return value

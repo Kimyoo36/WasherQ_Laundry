@@ -557,3 +557,62 @@ class SeedAvailabilityTests(TestCase):
         w4f = FaultReport.objects.get(machine=w4)
         self.assertEqual(w4f.status, FaultReport.Status.OPEN)
         self.assertEqual(w4f.photo, '/faults/washer-soap-overflow.png')
+
+
+class UniversalValidationTests(TestCase):
+    """Universal university email + student ID validation on registration."""
+
+    def _register(self, email, matric, first='Test'):
+        c = Client(SERVER_NAME='localhost')
+        return c.post('/api/auth/register/', {
+            'first_name': first, 'matric_number': matric, 'email': email,
+            'phone': '0112345678', 'password': 'StrongPass1',
+            'confirm_password': 'StrongPass1', 'pdpa_consent': True,
+        })
+
+    def test_accepts_university_emails_and_varied_ids(self):
+        cases = [
+            ('new.student@siswa.ukm.edu.my', 'B220001'),
+            ('student@mit.edu', '2023123456'),
+            ('lee@u.nus.edu', 'A21EC0012'),
+            ('s@student.unsw.edu.au', 'U2101234'),
+            ('a@ox.ac.uk', '154321'),
+            ('b@student.usm.my', '154322'),
+            ('c@guate.utm.my', '154323'),
+        ]
+        for i, (email, matric) in enumerate(cases):
+            r = self._register(email, matric, first='T%d' % i)
+            self.assertEqual(r.status_code, 201, (email, matric, r.json()))
+
+    def test_rejects_non_university_emails(self):
+        for i, email in enumerate(['x@gmail.com', 'y@hotmail.org', 'z@company.com.my']):
+            r = self._register(email, 'C2200%02d' % i)
+            self.assertEqual(r.status_code, 400, email)
+            self.assertIn('university student email', str(r.json()))
+        # syntactically invalid addresses get the generic message
+        r = self._register('not-an-email', 'C220099')
+        self.assertEqual(r.status_code, 400)
+
+    def test_rejects_bad_student_ids(self):
+        for i, matric in enumerate(['ab', '1', 'BAD_ID_1']):
+            r = self._register('u%d@siswa.ukm.edu.my' % i, matric)
+            self.assertEqual(r.status_code, 400, matric)
+            self.assertIn('Student / Matric ID', str(r.json()))
+        # over-length IDs are rejected by the field limit before the regex
+        r = self._register('u9@siswa.ukm.edu.my', '123456789012345678901234567890123')
+        self.assertEqual(r.status_code, 400)
+
+    def test_extra_domains_env_whitelist(self):
+        from django.test import override_settings
+        with override_settings(EXTRA_STUDENT_EMAIL_DOMAINS=['mycollege.edu.xx', 'poly.ac.zz']):
+            from core.serializers import is_university_email
+            self.assertTrue(is_university_email('a@mycollege.edu.xx'))
+            self.assertTrue(is_university_email('b@dept.poly.ac.zz'))
+            self.assertFalse(is_university_email('c@gmail.com'))
+
+    def test_duplicate_email_and_matric_rejected(self):
+        self._register('dup@siswa.ukm.edu.my', 'D220001')
+        r = self._register('dup@siswa.ukm.edu.my', 'D220002')
+        self.assertEqual(r.status_code, 400)
+        r = self._register('other@siswa.ukm.edu.my', 'D220001')
+        self.assertEqual(r.status_code, 400)

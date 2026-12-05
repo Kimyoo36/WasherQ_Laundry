@@ -210,6 +210,12 @@ VAPID_PUBLIC_KEY = os.environ.get('VAPID_PUBLIC_KEY', '')
 VAPID_PRIVATE_KEY = os.environ.get('VAPID_PRIVATE_KEY', '')
 VAPID_SUBJECT = os.environ.get('VAPID_SUBJECT', 'mailto:laundry@ukm.edu.my')
 
+# Optional comma-separated extra university email domains operators can
+# whitelist without code changes (matched case-insensitively).
+EXTRA_STUDENT_EMAIL_DOMAINS = [
+    d.strip().lower() for d in os.environ.get('EXTRA_STUDENT_EMAIL_DOMAINS', '').split(',') if d.strip()
+]
+
 LAUNDRY = {
     'HOLD_MINUTES': 15,
     'COLLECT_GRACE_MINUTES': 20,

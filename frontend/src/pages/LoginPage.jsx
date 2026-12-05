@@ -63,12 +63,12 @@ export default function LoginPage({ flash, dark, onToggleDark }) {
     const errs = {};
     const f = signupForm;
     if (!f.first_name.trim()) errs.first_name = 'Full name is required.';
-    if (!f.matric_number.trim()) errs.matric_number = 'Matric number is required.';
-    else if (!/^A\d{6}$/i.test(f.matric_number.trim()))
-      errs.matric_number = 'Matric number looks like A187001.';
-    if (!f.email.trim()) errs.email = 'UKM email is required.';
-    else if (!/^[^@\s]+@(ukm|student\.ukm|siswa\.ukm)\.edu\.my$/i.test(f.email.trim()))
-      errs.email = 'Use your UKM email (@ukm.edu.my, @student.ukm.edu.my or @siswa.ukm.edu.my).';
+    if (!f.matric_number.trim()) errs.matric_number = 'Student / Matric ID is required.';
+    else if (!/^[A-Z0-9][A-Z0-9/-]{3,19}$/i.test(f.matric_number.trim()))
+      errs.matric_number = 'Student / Matric ID must be 4 to 20 letters or numbers (e.g. A187001, 2023123456, or A21EC0012).';
+    if (!f.email.trim()) errs.email = 'University email is required.';
+    else if (!/^[^@\s]+@(([a-z0-9-]+\.)+(edu(\.[a-z]{2})?|ac\.[a-z]{2})|([a-z0-9-]+\.)*(usm|utm|unimas|upnm)\.my)$/i.test(f.email.trim()))
+      errs.email = 'Use a valid university student email (e.g. @siswa.ukm.edu.my, @student.usm.my, @university.edu, or @university.ac.uk).';
     if (!/^01\d{8,9}$/.test(f.phone.trim())) errs.phone = 'Malaysian mobile number, e.g. 0112345678.';
     if (!f.password) errs.password = 'Password is required.';
     else if (f.password.length < 8) errs.password = 'At least 8 characters.';
@@ -269,7 +269,7 @@ export default function LoginPage({ flash, dark, onToggleDark }) {
                   error={!!fieldErrors.first_name} helperText={fieldErrors.first_name}
                   onChange={(e) => setSignupForm({ ...signupForm, first_name: e.target.value })} />
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                  <TextField label="Matric Number" placeholder="A187001" fullWidth
+                  <TextField label="Student / Matric ID" placeholder="A187001" fullWidth
                     value={signupForm.matric_number}
                     error={!!fieldErrors.matric_number} helperText={fieldErrors.matric_number}
                     onChange={(e) => setSignupForm({ ...signupForm, matric_number: e.target.value })} />
@@ -278,7 +278,7 @@ export default function LoginPage({ flash, dark, onToggleDark }) {
                     error={!!fieldErrors.phone} helperText={fieldErrors.phone}
                     onChange={(e) => setSignupForm({ ...signupForm, phone: e.target.value })} />
                 </Stack>
-                <TextField label="UKM Email" placeholder="name@student.ukm.edu.my" fullWidth
+                <TextField label="University Email" placeholder="name@siswa.ukm.edu.my" fullWidth
                   value={signupForm.email}
                   error={!!fieldErrors.email} helperText={fieldErrors.email}
                   onChange={(e) => setSignupForm({ ...signupForm, email: e.target.value })} />
