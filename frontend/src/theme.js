@@ -1,7 +1,7 @@
 import { createTheme } from '@mui/material/styles';
 
 /*
- * UKM-inspired palette: deep UKM blue primary on near-white surfaces,
+ * Brand palette: deep blue primary on near-white surfaces,
  * status colours verified for WCAG AA + colour-blind distinguishability
  * (same token set as the palette design document).
  */

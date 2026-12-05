@@ -1,4 +1,4 @@
-"""Tests for the Online Laundry UKM backend: pricing, combo auto-handoff,
+"""Tests for the WasherQ Laundry backend: pricing, combo auto-handoff,
 campus wallet + fault refunds, 5-minute reminder notifications, the holding
 basket workflow, and peak-hour aggregation."""
 from datetime import timedelta

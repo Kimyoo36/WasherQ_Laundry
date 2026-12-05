@@ -1,4 +1,4 @@
-"""Seed demo data for the Online Laundry UKM system.
+"""Seed demo data for the WasherQ Laundry demo system.
 
 Demo users are per the SRS (section 3d): 6 students, 1 owner, 2 crew.
 All demo passwords: Demo@1234. Controlled by SHOW_DEMO_ACCOUNTS for the

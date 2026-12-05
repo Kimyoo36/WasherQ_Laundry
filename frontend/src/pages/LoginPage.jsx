@@ -123,12 +123,12 @@ export default function LoginPage({ flash, dark, onToggleDark }) {
             {dark ? <LightMode /> : <DarkMode />}
           </IconButton>
         </Tooltip>
-        <Box component="img" src="/favicon.png" alt="Online Laundry UKM logo"
+        <Box component="img" src="/favicon.png" alt="WasherQ Laundry logo"
           sx={{ width: 44, height: 44, borderRadius: '50%', flexShrink: 0,
             border: 1, borderColor: 'divider' }} />
         <Box sx={{ flexGrow: 1, minWidth: 0 }}>
           <Typography fontWeight={700} noWrap sx={{ fontSize: { xs: 13, md: 17 } }}>
-            Online Laundry Universiti Kebangsaan Malaysia
+            WasherQ Laundry
           </Typography>
           <Box sx={{ minWidth: 0, maxWidth: { xs: 168, sm: 260 }, overflow: 'hidden' }}>
             <Typography variant="caption" color="text.secondary" noWrap
@@ -166,7 +166,7 @@ export default function LoginPage({ flash, dark, onToggleDark }) {
           display: { xs: mode !== 'login' ? 'none' : 'block', md: 'block' },
           textAlign: { xs: 'center', md: 'left' } }}>
           <Typography variant="h4" fontWeight={800} mb={1.5} sx={{ fontSize: { xs: '1.6rem', md: '2.125rem' } }}>
-            Skip the queue,<br />not the laundry.
+            Keep your queue<br />without go to laundry.
           </Typography>
           <Typography color="text.secondary" mb={3}>
             Check live machine status, book washers and dryers, pay the wash fee and get
@@ -230,7 +230,7 @@ export default function LoginPage({ flash, dark, onToggleDark }) {
             {mode === 'login' && <>
               <Typography variant="h5" fontWeight={800} mb={1}>Student Login</Typography>
               <Typography color="text.secondary" variant="body2" mb={4}>
-                Use your matric number or UKM email.
+                Use your matric number or university email.
               </Typography>
               <TextField label="Matric Number or Email" fullWidth sx={sx} autoComplete="username"
                 value={loginForm.username}
@@ -274,7 +274,7 @@ export default function LoginPage({ flash, dark, onToggleDark }) {
             {mode === 'signup' && <>
               <Typography variant="h5" fontWeight={800} mb={0.5}>Create Account</Typography>
               <Typography color="text.secondary" variant="body2" mb={3}>
-                Register with your UKM student details.
+                Register with your university student details.
               </Typography>
               <Stack spacing={2}>
                 <TextField label="Full Name" fullWidth value={signupForm.first_name}

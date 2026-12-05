@@ -159,12 +159,12 @@ if os.environ.get('EMAIL_HOST'):
     EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', 'true').lower() == 'true'
     EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
     EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
-    DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'laundry@ukm.edu.my')
+    DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'no-reply@washerq.app')
 else:
     EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
 
 
-# --- Project configuration: Online Laundry UKM ---
+# --- Project configuration: WasherQ Laundry ---
 
 AUTH_USER_MODEL = 'core.User'
 
@@ -214,7 +214,7 @@ LAUNDRY_SIMULATION = os.environ.get('LAUNDRY_SIMULATION', 'false').lower() == 't
 # frontend falls back to in-app notifications.
 VAPID_PUBLIC_KEY = os.environ.get('VAPID_PUBLIC_KEY', '')
 VAPID_PRIVATE_KEY = os.environ.get('VAPID_PRIVATE_KEY', '')
-VAPID_SUBJECT = os.environ.get('VAPID_SUBJECT', 'mailto:laundry@ukm.edu.my')
+VAPID_SUBJECT = os.environ.get('VAPID_SUBJECT', 'mailto:no-reply@washerq.app')
 
 # Optional comma-separated extra university email domains operators can
 # whitelist without code changes (matched case-insensitively).

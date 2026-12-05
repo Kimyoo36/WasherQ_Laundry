@@ -73,7 +73,7 @@ export default function PwaPrompt() {
             </Box>
           }
         >
-          Install Online Laundry UKM on your phone for faster access.
+          Install WasherQ Laundry on your phone for faster access.
         </Alert>
       </Snackbar>
     );

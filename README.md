@@ -1,6 +1,6 @@
-# Online Laundry Universiti Kebangsaan Malaysia
+# WasherQ Laundry
 
-Web system for the UKM campus laundry room (5 washers ≈ 45 min, 5 dryers ≈ 35 min,
+Web system for a campus laundry room (5 washers ≈ 45 min, 5 dryers ≈ 35 min,
 IoT-controlled), run by a private owner. Students book machines and pay in-system,
 the maintenance crew handles faults, and the owner gets a full operations dashboard.
 
@@ -57,7 +57,7 @@ and only work as dev opt-ins via environment variables.
 
 ```bash
 # clean production start: 0 students, 1 Owner admin, 10 available machines
-ADMIN_EMAIL=owner@onlinelaundry.ukm.edu.my \
+ADMIN_EMAIL=admin@washerq.app \
 ADMIN_PASSWORD=<strong-password> \
 python manage.py init_production
 ```
@@ -153,7 +153,7 @@ redirected to their role home.
 
 | Table | Key columns |
 |-------|-------------|
-| `core_user` | id, username (UKM email), password (hashed), first/last name, **role** (student/owner/crew), matric_number (unique), phone, is_suspended, failed_attempts, locked_until, uses_count, wallet_balance |
+| `core_user` | id, username (university email), password (hashed), first/last name, **role** (student/owner/crew), matric_number (unique), phone, is_suspended, failed_attempts, locked_until, uses_count, wallet_balance |
 | `core_loginactivity` | id, user_id, username, role, **action** (login/failed_login/signup/logout/lockout), status, timestamp, ip_address, device |
 | `core_machine` | id, code (W1–W5, D1–D5), machine_type, status, cycle_minutes, fee_rm, current_user_id, hold_expires_at, cycle_started_at, cycle_ends_at, cycle_finished_at, collect_deadline, heartbeat_at |
 | `core_queueentry` | id, machine_type, user_id, joined_at, position, notified (unique per type+user) |
@@ -171,7 +171,7 @@ the same machine (row-level locking; on MySQL use InnoDB).
 
 **Auth**
 - `POST /api/auth/login/` — body `{username, password, admin?, remember?}`; role-based `redirect` in response; logs activity; enforces lockout
-- `POST /api/auth/register/` — validates UKM email, matric format, password strength, PDPA consent
+- `POST /api/auth/register/` — validates university email, matric format, password strength, PDPA consent
 - `POST /api/auth/logout/`, `GET /api/auth/me/`
 - `GET /api/public/board/` — read-only availability counts for the login preview
 
@@ -198,7 +198,7 @@ the same machine (row-level locking; on MySQL use InnoDB).
 
 ## Design system
 
-UKM deep blue (`#1660A8`) primary on near-white surfaces; status colours and feedback
+Brand deep blue (`#1660A8`) primary on near-white surfaces; status colours and feedback
 tokens are the WCAG-AA + colour-blind-verified set from the palette design document
 (`prototype/palette-final-check.py` re-verifies every contrast pair):
 Available green, Reserved purple, In Use blue, Finished amber, Out of Order wine red,

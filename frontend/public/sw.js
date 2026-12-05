@@ -1,4 +1,4 @@
-/* Online Laundry UKM — service worker.
+/* WasherQ Laundry — service worker.
    Strategy:
    - Navigations (index.html): network-first, cached fallback when offline.
    - /assets/* (content-hashed): cache-first, immutable.
@@ -74,12 +74,12 @@ self.addEventListener('fetch', (event) => {
 
 /* Web push (Firebase Cloud Messaging delivers via this handler in production) */
 self.addEventListener('push', (event) => {
-  let data = { title: 'Laundry UKM' };
+  let data = { title: 'WasherQ Laundry' };
   if (event.data) {
     try { data = event.data.json(); }
     catch { try { data.body = event.data.text(); } catch { /* empty payload */ } }
   }
-  event.waitUntil(self.registration.showNotification(data.title || 'Laundry UKM', {
+  event.waitUntil(self.registration.showNotification(data.title || 'WasherQ Laundry', {
     body: data.body || '',
     icon: '/icons/icon-192.png',
     badge: '/icons/icon-192.png',

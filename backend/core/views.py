@@ -203,7 +203,7 @@ def email_alert(user, subject, message):
     if not user or not user.email:
         return
     try:
-        send_mail(subject, message, 'laundry@ukm.edu.my', [user.email], fail_silently=True)
+        send_mail(subject, message, settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=True)
     except Exception:
         pass
 

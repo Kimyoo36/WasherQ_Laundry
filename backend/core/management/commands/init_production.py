@@ -62,7 +62,7 @@ class Command(BaseCommand):
 
         # ---- 2. exactly one Owner admin ----
         admin_email = (os.environ.get('ADMIN_EMAIL')
-                       or 'owner@onlinelaundry.ukm.edu.my').strip().lower()
+                       or 'admin@washerq.app').strip().lower()
         password = options.get('password') or os.environ.get('ADMIN_PASSWORD')
         generated = False
         if not password:

@@ -1,6 +1,6 @@
 {
-  "name": "Online Laundry Universiti Kebangsaan Malaysia",
-  "short_name": "Laundry UKM",
+  "name": "WasherQ Laundry",
+  "short_name": "WasherQ",
   "description": "Book campus washers and dryers, pay, and get alerts when your cycle ends.",
   "start_url": "/login",
   "scope": "/",

@@ -92,15 +92,15 @@ export default function AppLayout({ dark, onToggleDark, children }) {
       <AppBar position="sticky" elevation={0} color="inherit"
         sx={{ borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper' }}>
         <Toolbar sx={{ gap: 1.5 }}>
-          <Box component="img" src="/favicon.png" alt="Online Laundry UKM logo"
+          <Box component="img" src="/favicon.png" alt="WasherQ Laundry logo"
             sx={{ width: 38, height: 38, borderRadius: '50%', flexShrink: 0,
               border: 1, borderColor: 'divider' }} />
           <Box sx={{ flexGrow: 1, minWidth: 0 }}>
             <Typography variant="subtitle1" fontWeight={700} noWrap sx={{ lineHeight: 1.2 }}>
-              Online Laundry UKM
+              WasherQ Laundry
             </Typography>
             <Typography variant="caption" color="text.secondary" noWrap>
-              Universiti Kebangsaan Malaysia
+              Campus laundry room · live machine status
             </Typography>
           </Box>
 

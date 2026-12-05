@@ -12,7 +12,7 @@ UNIVERSITY_EMAIL_RE = re.compile(
     re.IGNORECASE,
 )
 
-# University-agnostic student/matric ID: UKM A187001, UiTM 2023123456,
+# University-agnostic student/matric ID: A187001, 2023123456,
 # UTM A21EC0012, UM U2101234, USM 154321, etc.
 STUDENT_ID_RE = re.compile(r'^[A-Z0-9][A-Z0-9/-]{3,19}$')
 
