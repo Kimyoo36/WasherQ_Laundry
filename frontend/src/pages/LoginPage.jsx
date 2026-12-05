@@ -31,7 +31,7 @@ export default function LoginPage({ flash, dark, onToggleDark }) {
   const [loginForm, setLoginForm] = useState({ username: '', password: '', remember: false });
   // signup form + inline field errors
   const [signupForm, setSignupForm] = useState({
-    first_name: '', matric_number: '', email: '', phone: '', password: '', confirm_password: '', pdpa: false,
+    first_name: '', matric_number: '', email: '', password: '', confirm_password: '', pdpa: false,
   });
   const [fieldErrors, setFieldErrors] = useState({});
 
@@ -69,7 +69,6 @@ export default function LoginPage({ flash, dark, onToggleDark }) {
     if (!f.email.trim()) errs.email = 'University email is required.';
     else if (!/^[^@\s]+@(([a-z0-9-]+\.)+(edu(\.[a-z]{2})?|ac\.[a-z]{2})|([a-z0-9-]+\.)*(usm|utm|unimas|upnm)\.my)$/i.test(f.email.trim()))
       errs.email = 'Use a valid university student email (e.g. @siswa.ukm.edu.my, @student.usm.my, @university.edu, or @university.ac.uk).';
-    if (!/^01\d{8,9}$/.test(f.phone.trim())) errs.phone = 'Malaysian mobile number, e.g. 0112345678.';
     if (!f.password) errs.password = 'Password is required.';
     else if (f.password.length < 8) errs.password = 'At least 8 characters.';
     else if (!/[A-Z]/.test(f.password) || !/[0-9]/.test(f.password))
@@ -268,16 +267,10 @@ export default function LoginPage({ flash, dark, onToggleDark }) {
                 <TextField label="Full Name" fullWidth value={signupForm.first_name}
                   error={!!fieldErrors.first_name} helperText={fieldErrors.first_name}
                   onChange={(e) => setSignupForm({ ...signupForm, first_name: e.target.value })} />
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                  <TextField label="Student / Matric ID" placeholder="A187001" fullWidth
-                    value={signupForm.matric_number}
-                    error={!!fieldErrors.matric_number} helperText={fieldErrors.matric_number}
-                    onChange={(e) => setSignupForm({ ...signupForm, matric_number: e.target.value })} />
-                  <TextField label="Phone Number" placeholder="0112345678" fullWidth
-                    value={signupForm.phone}
-                    error={!!fieldErrors.phone} helperText={fieldErrors.phone}
-                    onChange={(e) => setSignupForm({ ...signupForm, phone: e.target.value })} />
-                </Stack>
+                <TextField label="Student / Matric ID" placeholder="A187001" fullWidth
+                  value={signupForm.matric_number}
+                  error={!!fieldErrors.matric_number} helperText={fieldErrors.matric_number}
+                  onChange={(e) => setSignupForm({ ...signupForm, matric_number: e.target.value })} />
                 <TextField label="University Email" placeholder="name@siswa.ukm.edu.my" fullWidth
                   value={signupForm.email}
                   error={!!fieldErrors.email} helperText={fieldErrors.email}
