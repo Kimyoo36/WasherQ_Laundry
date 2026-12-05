@@ -13,7 +13,10 @@ export default function PricingTriangle({ compact = false, washerFee, dryerFee }
   });
 
   useEffect(() => {
-    if (washerFee != null && dryerFee != null) return; // explicit props win
+    if (washerFee != null && dryerFee != null) {
+      setFees({ washer: Number(washerFee), dryer: Number(dryerFee) });
+      return; // explicit props win
+    }
     api.get('/public/board/').then(({ data }) => {
       const w = data.machines?.find((m) => m.machine_type === 'washer');
       const d = data.machines?.find((m) => m.machine_type === 'dryer');

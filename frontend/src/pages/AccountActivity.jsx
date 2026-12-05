@@ -7,6 +7,7 @@ import {
 } from '@mui/icons-material';
 import api from '../api';
 import WalletPanel from '../components/WalletPanel';
+import PushToggle from '../components/PushToggle';
 import { useAuth } from '../auth';
 
 const dt = (iso) => iso ? new Date(iso).toLocaleString([], {
@@ -62,6 +63,18 @@ export default function AccountActivity() {
 
       <Box mb={2.5}>
         <WalletPanel />
+      </Box>
+
+      <Box mb={2.5}>
+        <Card variant="outlined" sx={{ borderRadius: 3 }}>
+          <CardContent sx={{ py: 1.75, '&:last-child': { pb: 1.75 },
+            display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+            <PushToggle />
+            <Typography variant="caption" color="text.secondary">
+              Get cycle-end and your-turn alerts on this device.
+            </Typography>
+          </CardContent>
+        </Card>
       </Box>
 
       {/* Track Transactions */}

@@ -24,7 +24,6 @@ export default function AppLayout({ dark, onToggleDark, children }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [warnOpen, setWarnOpen] = useState(false);
-  const [loggedOutMsg, setLoggedOutMsg] = useState(false);
   const lastActivity = useRef(Date.now());
   const warnTimer = useRef(null);
   const logoutTimer = useRef(null);
@@ -125,7 +124,7 @@ export default function AppLayout({ dark, onToggleDark, children }) {
             </Button>
           </Tooltip>
           {user?.role === 'student' && (
-            <Box sx={{ display: { xs: 'none', sm: 'flex' }, alignItems: 'center' }}>
+            <Box sx={{ display: 'flex', alignItems: 'center' }}>
               <PushToggle />
             </Box>
           )}
@@ -197,7 +196,7 @@ export default function AppLayout({ dark, onToggleDark, children }) {
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2.5 }}>
           <Button variant="contained" onClick={resetTimers}>Stay logged in</Button>
-          <Button onClick={() => doLogout('auto', 'You have been logged out.')}>Log out now</Button>
+          <Button onClick={() => doLogout('manual', 'You have been logged out.')}>Log out now</Button>
         </DialogActions>
       </Dialog>
     </Box>

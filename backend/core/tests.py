@@ -616,3 +616,92 @@ class UniversalValidationTests(TestCase):
         self.assertEqual(r.status_code, 400)
         r = self._register('other@siswa.ukm.edu.my', 'D220001')
         self.assertEqual(r.status_code, 400)
+
+
+class PreDeploymentHardeningTests(TestCase):
+    """v2 QA fixes: secure defaults, magic-byte photo validation, wallet cap,
+    IsOwner guard, feedback machine derivation."""
+
+    def setUp(self):
+        self.s = make_student('hard@siswa.ukm.edu.my')
+        self.owner = User.objects.create(username='owner@onlinelaundry.ukm.edu.my',
+                                         role=User.Role.OWNER, password='x')
+        self.c = Client(SERVER_NAME='localhost')
+
+    def test_demo_accounts_endpoint_404_when_disabled(self):
+        from django.test import override_settings
+        with override_settings(SHOW_DEMO_ACCOUNTS=False):
+            r = self.c.get('/api/public/demo-accounts/')
+            self.assertEqual(r.status_code, 404)
+
+    def test_upload_rejects_disguised_script(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        # HTML/SVG payload declared as image/png
+        bad = SimpleUploadedFile('evil.png', b'<script>alert(1)</script>',
+                                 content_type='image/png')
+        w = Machine.objects.create(code='WX', machine_type='washer')
+        self.c.force_login(self.s)
+        r = self.c.post('/api/faults/report/', {
+            'machine': w.id, 'kind': 'mechanical',
+            'description': 'Fake image attached.', 'photo_file': bad,
+        }, format='multipart')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('valid', str(r.json()))
+
+    def test_plain_photo_string_whitelist(self):
+        w = Machine.objects.create(code='WY', machine_type='washer')
+        self.c.force_login(self.s)
+        r = self.c.post('/api/faults/report/', {
+            'machine': w.id, 'kind': 'mechanical',
+            'description': 'Bad photo path.', 'photo': 'javascript:alert(1)',
+        })
+        self.assertEqual(r.status_code, 400)
+        # our own media paths pass
+        r = self.c.post('/api/faults/report/', {
+            'machine': w.id, 'kind': 'unattended',
+            'description': 'Clothes left inside.', 'photo': '/faults/dryer-door-fault.png',
+        })
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(r.json()['photo'], '/faults/dryer-door-fault.png')
+
+    def test_wallet_cap_rm500(self):
+        self.s.wallet_balance = Decimal('490.00')
+        self.s.save()
+        self.c.force_login(self.s)
+        r = self.c.post('/api/me/wallet/topup/', {'amount': '20'})
+        self.assertEqual(r.status_code, 400)  # 490 + 20 > 500
+        r = self.c.post('/api/me/wallet/topup/', {'amount': '10'})
+        self.assertEqual(r.status_code, 200)  # 500 exactly is fine
+
+    def test_admin_machines_owner_only(self):
+        m = Machine.objects.create(code='WZ', machine_type='washer')
+        self.c.force_login(self.s)
+        r = self.c.get('/api/admin/machines/')
+        self.assertEqual(r.status_code, 403)
+        r = self.c.get(f'/api/admin/machines/{m.id}/')
+        self.assertEqual(r.status_code, 403)
+        self.c.force_login(self.owner)
+        r = self.c.get('/api/admin/machines/')
+        self.assertEqual(r.status_code, 200)
+
+    def test_feedback_derives_machine_from_usage(self):
+        w = Machine.objects.create(code='WF', machine_type='washer')
+        usage = UsageRecord.objects.create(
+            user=self.s, machine=w, started_at=timezone.now() - timedelta(hours=1),
+            ended_at=timezone.now() - timedelta(minutes=30), fee_rm=w.fee_rm)
+        self.c.force_login(self.s)
+        r = self.c.post('/api/me/feedback/', {'rating': 5, 'usage': usage.id})
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(r.json()['machine'], w.id)
+        self.assertEqual(r.json()['machine_code'], 'WF')
+
+    def test_suspended_user_cannot_report_fault(self):
+        self.s.is_suspended = True
+        self.s.save()
+        w = Machine.objects.create(code='WS', machine_type='washer')
+        self.c.force_login(self.s)
+        r = self.c.post('/api/faults/report/', {
+            'machine': w.id, 'kind': 'mechanical', 'description': 'Should be blocked.'})
+        self.assertEqual(r.status_code, 403)
+        w.refresh_from_db()
+        self.assertEqual(w.status, Machine.Status.AVAILABLE)

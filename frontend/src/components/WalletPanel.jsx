@@ -16,21 +16,45 @@ export default function WalletPanel() {
   const [data, setData] = useState(null);
   const [topupOpen, setTopupOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-
-  const load = () => api.get('/me/wallet/').then(({ data }) => setData(data)).catch(() => {});
+  const [err, setErr] = useState(false);
+  const [topupErr, setTopupErr] = useState('');
+  const load = () => api.get('/me/wallet/')
+    .then(({ data }) => { setData(data); setErr(false); })
+    .catch(() => setErr(true));
   useEffect(() => { load(); }, []);
 
-  if (!data) return null;
+  if (!data && !err) {
+    return (
+      <Card variant="outlined" sx={{ borderRadius: 3 }}>
+        <CardContent sx={{ display: 'flex', gap: 1.5, alignItems: 'center' }}>
+          <AccountBalanceWallet color="primary" />
+          <Typography variant="body2" color="text.secondary">Loading wallet…</Typography>
+        </CardContent>
+      </Card>
+    );
+  }
+  if (err) {
+    return (
+      <Card variant="outlined" sx={{ borderRadius: 3 }}>
+        <CardContent>
+          <Alert severity="error" action={
+            <Button size="small" onClick={load}>Retry</Button>
+          }>
+            Could not load your Campus Wallet.
+          </Alert>
+        </CardContent>
+      </Card>
+    );
+  }
 
   const topup = async (amount) => {
-    setBusy(true); setErr('');
+    setBusy(true); setTopupErr('');
     try {
       await api.post('/me/wallet/topup/', { amount });
       setTopupOpen(false);
       await load();
     } catch (e) {
-      setErr(e?.response?.data?.detail || 'Top-up failed.');
+      setTopupErr(e?.response?.data?.detail || 'Top-up failed.');
     } finally {
       setBusy(false);
     }
@@ -70,10 +94,15 @@ export default function WalletPanel() {
                 primaryTypographyProps={{ fontWeight: 600, fontSize: 13.5 }}
                 secondaryTypographyProps={{ fontSize: 11.5 }}
               />
-              <Typography fontWeight={800} fontSize={13.5}
-                color={Number(t.amount_rm) >= 0 ? 'success.main' : 'text.primary'}>
-                {Number(t.amount_rm) >= 0 ? '+' : '−'} {rm(t.amount_rm)}
-              </Typography>
+              <Box sx={{ textAlign: 'right' }}>
+                <Typography fontWeight={800} fontSize={13.5}
+                  color={Number(t.amount_rm) >= 0 ? 'success.main' : 'text.primary'}>
+                  {Number(t.amount_rm) >= 0 ? '+' : '−'} {rm(t.amount_rm)}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" display="block">
+                  Bal: {rm(t.balance_after)}
+                </Typography>
+              </Box>
             </ListItem>
           ))}
         </List>
@@ -86,7 +115,7 @@ export default function WalletPanel() {
       <Dialog open={topupOpen} onClose={() => setTopupOpen(false)} maxWidth="xs" fullWidth>
         <DialogTitle>Top up Campus Wallet</DialogTitle>
         <DialogContent sx={{ pt: 2 }}>
-          {err && <Typography color="error" variant="body2" mb={1}>{err}</Typography>}
+          {topupErr && <Typography color="error" variant="body2" mb={1}>{topupErr}</Typography>}
           <Stack direction="row" spacing={1.5} justifyContent="center">
             {[10, 20, 50].map((a) => (
               <Button key={a} variant="outlined" size="large" disabled={busy}

@@ -28,6 +28,12 @@ ALLOWED_HOSTS = [h.strip() for h in os.environ.get('ALLOWED_HOSTS', '').split(',
 if not ALLOWED_HOSTS:
     ALLOWED_HOSTS = ['localhost', '127.0.0.1', 'testserver']
 
+# production safety: refuse to boot with the dev placeholder secret
+if not DEBUG and SECRET_KEY == 'dev-only-insecure-key-change-me':
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured(
+        'SECRET_KEY must be set in production (see deploy/.env.example).')
+
 
 # Application definition
 
@@ -198,11 +204,11 @@ TIME_ZONE = 'Asia/Kuala_Lumpur'
 
 # Show the Demo Accounts autofill panel on the login page.
 # MUST be 'false' in production; demo accounts removed before launch.
-SHOW_DEMO_ACCOUNTS = os.environ.get('SHOW_DEMO_ACCOUNTS', 'true').lower() == 'true'
+SHOW_DEMO_ACCOUNTS = os.environ.get('SHOW_DEMO_ACCOUNTS', 'false').lower() == 'true'
 
 # Dev/demo simulation: bot students + fake IoT heartbeats. MUST be false in
 # production — real machines publish MQTT heartbeats and must not be overwritten.
-LAUNDRY_SIMULATION = os.environ.get('LAUNDRY_SIMULATION', 'true').lower() == 'true'
+LAUNDRY_SIMULATION = os.environ.get('LAUNDRY_SIMULATION', 'false').lower() == 'true'
 
 # Web push (Firebase Cloud Messaging / Web Push VAPID). Empty in dev: the
 # frontend falls back to in-app notifications.

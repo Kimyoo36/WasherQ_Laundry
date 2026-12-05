@@ -21,6 +21,7 @@ export default function LoginPage({ flash, dark, onToggleDark }) {
   const [mode, setMode] = useState('login');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(null);
   const { setUser } = useAuth();
@@ -226,6 +227,7 @@ export default function LoginPage({ flash, dark, onToggleDark }) {
         <Card elevation={6} sx={{ width: '100%', maxWidth: 420, borderRadius: 4, minWidth: 0 }}>
           <CardContent sx={{ p: { xs: 3, sm: 4 } }}>
             {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+            {notice && <Alert severity="info" sx={{ mb: 2 }}>{notice}</Alert>}
             {flash && !error && <Alert severity="info" sx={{ mb: 2 }}>{flash}</Alert>}
 
             {mode === 'login' && <>
@@ -258,7 +260,7 @@ export default function LoginPage({ flash, dark, onToggleDark }) {
                     onChange={(e) => setLoginForm({ ...loginForm, remember: e.target.checked })} />
                 } label={<Typography variant="body2">Remember me</Typography>} />
                 <Link href="#" variant="body2" underline="hover"
-                  onClick={(e) => { e.preventDefault(); setError('Password reset link has been sent to your UKM email (demo).'); }}>
+                  onClick={(e) => { e.preventDefault(); setNotice('Password reset link has been sent to your university email (demo).'); }}>
                   Forgot password?
                 </Link>
               </Stack>

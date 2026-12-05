@@ -95,10 +95,6 @@ function Board() {
   const statusSnapshot = useRef({});          // machine code -> status, for change highlight
   const [changedCodes, setChangedCodes] = useState(() => new Set());
 
-  useEffect(() => {
-    api.get('/basket/').then(({ data }) => setBasketItems(data)).catch(() => {});
-  }, []);
-
   const claimBasketItem = async (id) => {
     await api.post(`/basket/${id}/claim/`).catch(() => {});
     setBasketItems(basketItems.filter((i) => i.id !== id));
@@ -106,7 +102,12 @@ function Board() {
 
   const load = async () => {
     try {
-      const { data: d } = await api.get('/board/');
+      const [boardRes, basketRes] = await Promise.all([
+        api.get('/board/'),
+        api.get('/basket/').catch(() => ({ data: basketItems })),
+      ]);
+      setBasketItems(basketRes.data);
+      const d = boardRes.data;
       // brief card highlight on status change (no page refresh)
       const prev = statusSnapshot.current;
       const changed = new Set();
@@ -130,14 +131,19 @@ function Board() {
     return () => { clearInterval(poll); clearInterval(clock); };
   }, []);
 
-  // in-page alerts (web push backup)
+  // in-page alerts (web push backup). Marked read server-side once shown,
+  // so they never replay after reload.
   useEffect(() => {
     if (!data) return;
     api.get('/alerts/').then(({ data: alerts }) => {
-      alerts.forEach((a) => {
+      if (!alerts.length) return;
+      const fresh = alerts.filter((a) => {
         const key = a.type + (a.machine || '') + a.at;
-        if (seenAlerts.current.has(key)) return;
+        if (seenAlerts.current.has(key)) return false;
         seenAlerts.current.add(key);
+        return true;
+      });
+      fresh.forEach((a) => {
         if (a.type === 'cycle_end') {
           setDialog({ type: 'cycle_end', machine: a.machine, msg: a.message });
         } else if (a.type === 'your_turn') {
@@ -146,12 +152,16 @@ function Board() {
           setToast({ severity: 'warning', msg: a.message });
         }
       });
+      // clear the inbox so dismissed alerts don't replay next load
+      if (fresh.length) {
+        api.delete('/alerts/').catch(() => {});
+      }
     }).catch(() => {});
   }, [data]);
 
   if (!data) return <LinearProgress sx={{ mt: 4 }} />;
 
-  const myMachine = data.machines.find((m) => m.current_user === user.id);
+  const myMachines = data.machines.filter((m) => m.current_user === user.id);
   const activePenalty = data.my_penalties.find((p) => !p.paid);
 
   const book = async (m) => {
@@ -167,13 +177,10 @@ function Board() {
 
   const collect = async (m) => {
     try {
-      await api.post(`/machines/${m.id}/collect/`);
+      const { data } = await api.post(`/machines/${m.id}/collect/`);
       setToast({ severity: 'success', msg: 'Thanks for collecting on time!' });
-      // find this cycle's usage record id for the feedback dialog
-      const { data: usage } = await api.get('/me/usage/').catch(() => ({ data: [] }));
-      const mine = usage.find((u) => u.machine === m.id && !u.collected_at)
-        || usage.find((u) => u.machine === m.id);
-      setFeedback({ machineCode: m.code, usageId: mine ? mine.id : null });
+      // the response carries this cycle's usage_id for the feedback dialog
+      setFeedback({ machineCode: m.code, usageId: data.usage_id || null, machineId: m.id });
     } catch (e) {
       setToast({ severity: 'error', msg: e?.response?.data?.detail || 'Could not confirm collection.' });
     }
@@ -183,9 +190,31 @@ function Board() {
   const joinQueue = async (type) => {
     try {
       const { data: q } = await api.post('/queue/', { machine_type: type });
-      setToast({ severity: 'info', msg: `You joined the ${type} queue at position ${q.position}. We'll alert you when it's your turn.` });
+      setToast({ severity: 'success',
+        msg: q.assigned ? (q.message || 'A machine was free — it is now held for you.')
+          : `You joined the ${type} queue at position ${q.position}. We'll alert you when it's your turn.` });
     } catch (e) {
       setToast({ severity: 'error', msg: e?.response?.data?.detail || 'Could not join queue.' });
+    }
+    load();
+  };
+
+  const leaveQueue = async (type) => {
+    try {
+      await api.delete('/queue/leave/', { data: { machine_type: type } });
+      setToast({ severity: 'info', msg: `Left the ${type} queue.` });
+    } catch (e) {
+      setToast({ severity: 'error', msg: e?.response?.data?.detail || 'Could not leave queue.' });
+    }
+    load();
+  };
+
+  const cancelHold = async (m) => {
+    try {
+      await api.post(`/machines/${m.id}/cancel/`);
+      setToast({ severity: 'info', msg: `Hold on ${m.name} released.` });
+    } catch (e) {
+      setToast({ severity: 'error', msg: e?.response?.data?.detail || 'Could not release the hold.' });
     }
     load();
   };
@@ -195,31 +224,36 @@ function Board() {
 
   return (
     <Box>
-      {/* my-active banner */}
-      {myMachine && myMachine.status === 'reserved' && (
-        <Alert icon={<AccessTime fontSize="inherit" />} severity="info" sx={{ mb: 2 }}>
-          You're holding <b>{myMachine.name}</b> — pay within <b>{fmtCountdown(myMachine.hold_expires_at, nowMs)}</b> or the hold is released.
+      {/* my-active banners (one per active machine — a combo shows two) */}
+      {myMachines.filter((m) => m.status === 'reserved').map((m) => (
+        <Alert key={m.code} icon={<AccessTime fontSize="inherit" />} severity="info" sx={{ mb: 2 }}
+          action={
+            <Button color="inherit" size="small" onClick={() => cancelHold(m)}>
+              Cancel hold
+            </Button>
+          }>
+          You're holding <b>{m.name}</b> — pay within <b>{fmtCountdown(m.hold_expires_at, nowMs)}</b> or the hold is released.
         </Alert>
-      )}
-      {myMachine && myMachine.status === 'in_use' && (
-        <Alert icon={<Autorenew fontSize="inherit" />} severity="info" sx={{ mb: 2 }}>
-          <b>{myMachine.name}</b> is running — <b>{fmtCountdown(myMachine.cycle_ends_at, nowMs)}</b> left. We'll alert you when it's done.
+      ))}
+      {myMachines.filter((m) => m.status === 'in_use').map((m) => (
+        <Alert key={m.code} icon={<Autorenew fontSize="inherit" />} severity="info" sx={{ mb: 2 }}>
+          <b>{m.name}</b> is running — <b>{fmtCountdown(m.cycle_ends_at, nowMs)}</b> left. We'll alert you when it's done.
         </Alert>
-      )}
-      {myMachine && myMachine.status === 'finished' && (
-        <Alert icon={<Notifications fontSize="inherit" />}
-          severity={new Date(myMachine.collect_deadline) - nowMs < 5 * 60000 ? 'error' : 'warning'} sx={{ mb: 2 }}>
-          <b>{myMachine.name}</b> finished — collect within <b>{fmtCountdown(myMachine.collect_deadline, nowMs)}</b> to avoid the RM1 penalty.
+      ))}
+      {myMachines.filter((m) => m.status === 'finished').map((m) => (
+        <Alert key={m.code} icon={<Notifications fontSize="inherit" />}
+          severity={new Date(m.collect_deadline) - nowMs < 5 * 60000 ? 'error' : 'warning'} sx={{ mb: 2 }}>
+          <b>{m.name}</b> finished — collect within <b>{fmtCountdown(m.collect_deadline, nowMs)}</b> to avoid the RM1 penalty.
         </Alert>
-      )}
+      ))}
       {activePenalty && (
         <Alert icon={<Block fontSize="inherit" />} severity="error" sx={{ mb: 2 }}
           action={
             <Button color="inherit" size="small" variant="outlined"
               onClick={async () => {
                 try {
-                  await api.post(`/penalties/${activePenalty.id}/pay/`, { method: 'fpx' });
-                  setToast({ severity: 'success', msg: 'Penalty paid.' });
+                  await api.post(`/penalties/${activePenalty.id}/pay/`, { method: 'wallet' });
+                  setToast({ severity: 'success', msg: 'Penalty paid from your Campus Wallet.' });
                   load();
                 } catch (e) {
                   setToast({ severity: 'error', msg: e?.response?.data?.detail || 'Payment failed.' });
@@ -244,7 +278,12 @@ function Board() {
         </Alert>
       ))}
       {data.my_queues.map((q) => (
-        <Alert key={q.id} icon={<Timer fontSize="inherit" />} severity="info" sx={{ mb: 2 }}>
+        <Alert key={q.id} icon={<Timer fontSize="inherit" />} severity="info" sx={{ mb: 2 }}
+          action={
+            <Button color="inherit" size="small" onClick={() => leaveQueue(q.machine_type)}>
+              Leave queue
+            </Button>
+          }>
           You're #{q.position} in the {q.machine_type} queue{q.notified ? ' — your turn!' : ''}.
         </Alert>
       ))}
@@ -352,6 +391,7 @@ function Board() {
         onClose={() => setFeedback(null)}
         machineCode={feedback?.machineCode}
         usageId={feedback?.usageId}
+        machineId={feedback?.machineId}
         onSubmit={async (payload) => { await api.post('/me/feedback/', payload); }}
       />
       <PaymentDialog machine={payMachine} onClose={() => setPayMachine(null)}
@@ -404,10 +444,13 @@ function PaymentDialog({ machine, onClose, onDone }) {
     }
   }, [machine]);
 
+  const [payError, setPayError] = useState('');
+
   if (!machine) return null;
 
   const pay = async (fail) => {
     setBusy(true);
+    setPayError('');
     try {
       const { data } = await api.post(`/machines/${machine.id}/pay/`, {
         method, use_voucher: useVoucher && hasVoucher > 0, fail,
@@ -415,7 +458,8 @@ function PaymentDialog({ machine, onClose, onDone }) {
       });
       onDone(`Payment successful — ${machine.name} started. Reference ${data.payment.reference}.`, 'success');
     } catch (e) {
-      onDone(e?.response?.data?.detail || 'Payment failed.', 'error');
+      // keep the dialog OPEN so the student can switch payment method
+      setPayError(e?.response?.data?.detail || 'Payment failed. Try another method.');
     } finally {
       setBusy(false);
     }
@@ -463,6 +507,7 @@ function PaymentDialog({ machine, onClose, onDone }) {
           <Alert severity="info" icon={<Favorite fontSize="small" />}>
             Fee: <b>RM{machine.fee_rm}</b>{useVoucher && hasVoucher > 0 ? ' − RM1 voucher' : ''} · a receipt is saved to your history.
           </Alert>
+          {payError && <Alert severity="error">{payError}</Alert>}
         </Stack>
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>

@@ -43,6 +43,7 @@ class UserSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'username', 'first_name', 'last_name', 'email', 'role', 'matric_number',
             'phone', 'is_suspended', 'uses_count', 'uses_to_next_voucher', 'date_joined',
+            'wallet_balance',
         ]
 
 
@@ -53,7 +54,7 @@ class RegisterSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ['first_name', 'matric_number', 'email', 'phone', 'password', 'confirm_password', 'pdpa_consent']
+        fields = ['first_name', 'matric_number', 'email', 'password', 'confirm_password', 'pdpa_consent']
 
     def validate_email(self, value):
         value = value.strip().lower()
@@ -131,7 +132,8 @@ class UsageSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = UsageRecord
-        fields = ['id', 'machine', 'machine_code', 'started_at', 'ended_at', 'collected_at', 'fee_rm', 'voucher_applied']
+        fields = ['id', 'machine', 'machine_code', 'started_at', 'ended_at', 'collected_at',
+                  'fee_rm', 'voucher_applied', 'combo_dryer']
 
 
 class PaymentSerializer(serializers.ModelSerializer):

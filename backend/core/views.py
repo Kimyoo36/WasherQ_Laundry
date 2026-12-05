@@ -13,6 +13,15 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated, BasePermission
 
 
+class IsOwner(BasePermission):
+    """Owner-only endpoints (machine management)."""
+    message = 'Owner access only.'
+
+    def has_permission(self, request, view):
+        return bool(request.user and request.user.is_authenticated
+                    and request.user.role == User.Role.OWNER)
+
+
 class NotSuspended(BasePermission):
     """Suspension must take effect immediately, not only at next login."""
     message = 'This account is suspended. Contact the laundry owner.'
@@ -208,7 +217,7 @@ def demo_accounts(request):
     """Demo accounts for the login page autofill panel.
     Disabled in production via SHOW_DEMO_ACCOUNTS=false."""
     if not settings.SHOW_DEMO_ACCOUNTS:
-        return Response({'enabled': False, 'users': []})
+        return Response({'enabled': False, 'users': []}, status=404)
     return Response({
         'enabled': True,
         'password': 'Demo@1234',
@@ -399,8 +408,12 @@ def collect(request, pk):
         if locked.current_user != me or locked.status != Machine.Status.FINISHED:
             return Response({'detail': 'This machine is not waiting for your collection.'}, 403)
         m = engine.collect(locked, me)
+        usage = UsageRecord.objects.filter(machine=m, user=me).order_by('-started_at').first()
     engine._assign_free_machines()
-    return Response(MachineSerializer(m).data)
+    data = MachineSerializer(m).data
+    if usage:
+        data['usage_id'] = usage.id
+    return Response(data)
 
 
 # ---------------------------------------------------------------- queue
@@ -555,10 +568,22 @@ ALLOWED_IMAGE_TYPES = ('image/jpeg', 'image/png', 'image/webp')
 MAX_PHOTO_MB = 5
 
 
+def _sniff_image_type(head):
+    """Actual file signature check - never trust the client Content-Type."""
+    if head.startswith(bytes([0xFF, 0xD8, 0xFF])):
+        return "image/jpeg"
+    if head.startswith(bytes([0x89]) + b"PNG" + bytes([0x0D, 0x0A, 0x1A, 0x0A])):
+        return "image/png"
+    if len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+
+
 def save_fault_photo(upload):
     """Validate and store an uploaded fault photo under MEDIA_ROOT/faults/.
     Returns the public URL path (/media/faults/<uuid>.<ext>)."""
-    import os as _os
     import uuid as _uuid
     from django.core.files.storage import default_storage
 
@@ -566,9 +591,15 @@ def save_fault_photo(upload):
         raise ValueError('Photo must be a JPEG, PNG or WebP image.')
     if upload.size > MAX_PHOTO_MB * 1024 * 1024:
         raise ValueError('Photo must be %d MB or smaller.' % MAX_PHOTO_MB)
-    ext = {
-        'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp',
-    }[upload.content_type]
+    # verify the real file signature (magic bytes), not just the header value
+    head = upload.read(16)
+    upload.seek(0)
+    actual = _sniff_image_type(head)
+    if actual is None:
+        raise ValueError('File is not a valid JPEG, PNG or WebP image.')
+    # extension follows the REAL type, not the declared one
+    ext = {'.jpg': '.jpg', 'image/jpeg': '.jpg',
+           'image/png': '.png', 'image/webp': '.webp'}[actual]
     name = 'faults/%s%s' % (_uuid.uuid4().hex, ext)
     default_storage.save(name, upload)
     return settings.MEDIA_URL + name
@@ -577,7 +608,7 @@ def save_fault_photo(upload):
 class ReportFaultView(generics.ListCreateAPIView):
     """GET: the logged-in student's own fault reports.
     POST: create a report (JSON or multipart with a photo_file image)."""
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, NotSuspended]
     serializer_class = FaultSerializer
 
     def get_queryset(self):
@@ -587,8 +618,14 @@ class ReportFaultView(generics.ListCreateAPIView):
         # multipart (photo_file / photo) or plain JSON both work
         data = request.data.dict() if hasattr(request.data, 'dict') else dict(request.data)
         upload = request.FILES.get('photo_file') or request.FILES.get('photo')
-        if upload is None and isinstance(data.get('photo'), str) and not data.get('photo'):
-            data.pop('photo', None)
+        # a real upload under 'photo' must not hit the CharField validation
+        data.pop('photo', None)
+        # plain-string photo values: only our own media paths are accepted
+        raw_photo = request.data.get('photo')
+        if upload is None and isinstance(raw_photo, str) and raw_photo:
+            if not (raw_photo.startswith('/media/faults/') or raw_photo.startswith('/faults/')):
+                return Response({'photo': ['Invalid photo value.']}, 400)
+            data['photo'] = raw_photo
         serializer = self.get_serializer(data=data)
         serializer.is_valid(raise_exception=True)
         photo_url = None
@@ -714,11 +751,12 @@ def dashboard(request):
     vouchers = Voucher.objects
     open_faults = FaultReport.objects.exclude(status=FaultReport.Status.RESOLVED)
 
-    # utilisation: busy machine-minutes / (10 machines x 14 h x 14 days)
+    # utilisation: busy machine-minutes / (machines x 14 h x 14 days)
+    machines_total = Machine.objects.count() or 10
     busy_min = sum(
         (u.ended_at - u.started_at).total_seconds() / 60
         for u in UsageRecord.objects.filter(started_at__gte=week_ago) if u.ended_at)
-    cap_min = 10 * 14 * 60 * 14
+    cap_min = machines_total * 14 * 60 * 14
     util = round(100 * busy_min / cap_min, 1) if cap_min else 0
 
     # usage per day (14 days)
@@ -729,12 +767,15 @@ def dashboard(request):
         days.append(d0.strftime('%d %b'))
         per_day.append(UsageRecord.objects.filter(started_at__gte=d0, started_at__lt=d1).count())
 
-    # peak hours (total by hour of day, last 14 days, 08:00-22:00)
+    # peak hours (by local-time hour of day, last 14 days, 08:00-22:00)
+    hour_counts = {}
+    for u in UsageRecord.objects.filter(started_at__gte=week_ago):
+        lh = timezone.localtime(u.started_at).hour
+        hour_counts[lh] = hour_counts.get(lh, 0) + 1
     hours, per_hour = [], []
     for h in range(8, 23):
         hours.append(f'{h:02d}:00')
-        per_hour.append(UsageRecord.objects.filter(
-            started_at__gte=week_ago, started_at__hour=h).count())
+        per_hour.append(hour_counts.get(h, 0))
 
     # utilisation per machine
     per_machine = []
@@ -810,16 +851,21 @@ class LoginActivityView(generics.ListAPIView):
             resp = HttpResponse(content_type='text/csv')
             resp['Content-Disposition'] = 'attachment; filename="login_activity.csv"'
             w = csv.writer(resp)
+            def safe(v):
+                # guard against spreadsheet formula injection
+                s = str(v)
+                return chr(39) + s if s and s[0] in ('=', '+', '-', '@', chr(9), chr(13)) else s
             w.writerow(['id', 'user', 'role', 'action', 'status', 'timestamp', 'ip_address', 'device'])
             for r in rows:
-                w.writerow([r.id, r.username, r.role, r.action, r.status,
-                            r.timestamp.strftime('%Y-%m-%d %H:%M:%S'), r.ip_address or '', r.device])
+                w.writerow([r.id, safe(r.username), safe(r.role), r.action, r.status,
+                            timezone.localtime(r.timestamp).strftime('%Y-%m-%d %H:%M:%S'),
+                            r.ip_address or '', safe(r.device)])
             return resp
         return super().list(request, *args, **kwargs)
 
 
 class MachinesAdminView(generics.ListCreateAPIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsOwner]
     serializer_class = MachineSerializer
 
     def get_queryset(self):
@@ -834,7 +880,7 @@ class MachinesAdminView(generics.ListCreateAPIView):
 
 
 class MachineDetailView(generics.RetrieveUpdateAPIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsOwner]
     serializer_class = MachineSerializer
 
     def get_queryset(self):
@@ -1030,7 +1076,10 @@ def wallet_topup(request):
         return Response({'detail': 'Top-up must be RM 10, RM 20 or RM 50.'}, 400)
     with transaction.atomic():
         me = User.objects.select_for_update().get(pk=request.user.pk)
-        me.wallet_balance = (me.wallet_balance or Decimal('0.00')) + amount
+        new_balance = (me.wallet_balance or Decimal('0.00')) + amount
+        if new_balance > Decimal('500.00'):
+            return Response({'detail': 'Wallet balance is capped at RM 500.'}, 400)
+        me.wallet_balance = new_balance
         me.save(update_fields=['wallet_balance'])
         WalletTransaction.objects.create(
             user=me, kind=WalletTransaction.Kind.TOPUP, amount_rm=amount,
@@ -1100,38 +1149,39 @@ def basket_view(request):
         return Response({'detail': 'basket_number must be 1 or greater.'}, 400)
     # run overdue transitions first so any RM 1 penalty is charged consistently
     engine.tick()
+    # ONE transaction holds the row lock across validation AND mutation, so
+    # concurrent requests can never create duplicate basket items
     try:
         with transaction.atomic():
             m = Machine.objects.select_for_update().get(pk=machine_id)
+            if m.status != Machine.Status.FINISHED:
+                return Response({'detail': 'Only finished machines can be moved.'}, 409)
+            if not m.collect_deadline or m.collect_deadline > timezone.now():
+                return Response({'detail': 'The 20-minute grace period has not passed yet.'}, 409)
+            if not m.current_user_id:
+                return Response({'detail': 'No active student on this machine.'}, 409)
+            usage = UsageRecord.objects.filter(machine=m, user_id=m.current_user_id,
+                                               ended_at__isnull=False).order_by('-ended_at').first()
+            item = HoldingBasketItem.objects.create(
+                machine=m, usage=usage, user_id=m.current_user_id,
+                basket_number=basket_number, moved_by=me, notes=notes)
+            if usage:
+                usage.collected_at = timezone.now()
+                usage.save(update_fields=['collected_at'])
+            Notification.objects.create(
+                user_id=m.current_user_id, kind='basket_moved', machine=m,
+                message='Your laundry from %s was moved to Holding Basket #%d. Collect it from the counter.'
+                        % (m.code, basket_number))
+            AuditLog.objects.create(actor=me, action='move_to_basket', target=m.code,
+                                    details='basket #%d%s' % (basket_number, (' — ' + notes) if notes else ''))
+            m.status = Machine.Status.AVAILABLE
+            m.current_user = None
+            m.cycle_finished_at = None
+            m.collect_deadline = None
+            m.save(update_fields=['status', 'current_user', 'cycle_finished_at',
+                                  'collect_deadline', 'updated_at'])
     except (Machine.DoesNotExist, ValueError, TypeError):
         return Response({'detail': 'Machine not found.'}, 404)
-    if m.status != Machine.Status.FINISHED:
-        return Response({'detail': 'Only finished machines can be moved.'}, 409)
-    if not m.collect_deadline or m.collect_deadline > timezone.now():
-        return Response({'detail': 'The 20-minute grace period has not passed yet.'}, 409)
-    if not m.current_user_id:
-        return Response({'detail': 'No active student on this machine.'}, 409)
-    with transaction.atomic():
-        usage = UsageRecord.objects.filter(machine=m, user_id=m.current_user_id,
-                                           ended_at__isnull=False).order_by('-ended_at').first()
-        item = HoldingBasketItem.objects.create(
-            machine=m, usage=usage, user_id=m.current_user_id,
-            basket_number=basket_number, moved_by=me, notes=notes)
-        if usage:
-            usage.collected_at = timezone.now()
-            usage.save(update_fields=['collected_at'])
-        Notification.objects.create(
-            user_id=m.current_user_id, kind='basket_moved', machine=m,
-            message='Your laundry from %s was moved to Holding Basket #%d. Collect it from the counter.'
-                    % (m.code, basket_number))
-        AuditLog.objects.create(actor=me, action='move_to_basket', target=m.code,
-                                details='basket #%d%s' % (basket_number, (' — ' + notes) if notes else ''))
-        m.status = Machine.Status.AVAILABLE
-        m.current_user = None
-        m.cycle_finished_at = None
-        m.collect_deadline = None
-        m.save(update_fields=['status', 'current_user', 'cycle_finished_at',
-                              'collect_deadline', 'updated_at'])
     engine._assign_free_machines()
     return Response({'detail': 'Moved to basket #%d.' % basket_number, 'item_id': item.id}, 201)
 
@@ -1238,6 +1288,9 @@ def feedback_view(request):
     machine_id = request.data.get('machine')
     if machine_id:
         machine = Machine.objects.filter(pk=machine_id).first()
+    if machine is None and usage is not None:
+        # a rating tied to a cycle always knows which machine it ran on
+        machine = usage.machine
 
     fb = Feedback.objects.create(user=me, usage=usage, machine=machine,
                                  rating=rating, comment=comment)

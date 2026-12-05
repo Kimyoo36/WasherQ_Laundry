@@ -19,7 +19,7 @@ import MachineCard, { StatusLegend } from '../components/MachineCard';
 import PricingTriangle from '../components/PricingTriangle';
 import FaultPhotoThumb from '../components/FaultPhotoThumb';
 import { StarRating } from '../components/StarRating';
-import { FeedbackOutlined, Star, StarBorder } from '@mui/icons-material';
+import { FeedbackOutlined, Star, StarBorder, ShoppingBasket } from '@mui/icons-material';
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement,
   BarElement, ArcElement, ChartTooltip, Legend, Filler);
@@ -44,7 +44,7 @@ export default function AdminDashboard() {
           <Tab label="Penalties" icon={<Warning />} iconPosition="start" />
           <Tab label="Vouchers" icon={<ConfirmationNumber />} iconPosition="start" />
           <Tab label="Faults" icon={<Build />} iconPosition="start" />
-          <Tab label="Holding Basket" icon={<Build />} iconPosition="start" />
+          <Tab label="Holding Basket" icon={<ShoppingBasket />} iconPosition="start" />
           <Tab label="Feedback" icon={<FeedbackOutlined />} iconPosition="start" />
           <Tab label="Audit Log" icon={<Undo />} iconPosition="start" />
         </Tabs>
@@ -80,6 +80,7 @@ function Overview() {
 
   const [oooError, setOooError] = useState('');
   const markOOO = async (m) => {
+    setOooError('');
     try {
       await api.post('/faults/report/', {
         machine: m.id, kind: 'faulty',
@@ -268,14 +269,14 @@ function LoginActivityTable() {
         <TextField size="small" placeholder="Search user / IP / device" value={q}
           onChange={(e) => { setPage(0); setQ(e.target.value); }} sx={{ minWidth: 240 }}
           InputProps={{ startAdornment: <Search fontSize="small" sx={{ mr: 1, color: 'text.secondary' }} /> }} />
-        <FilterSelect label="Role" value={role} onChange={setRole}
+        <FilterSelect label="Role" value={role} onChange={(v) => { setPage(0); setRole(v); }}
           options={['', 'student', 'owner', 'crew']} />
-        <FilterSelect label="Action" value={action} onChange={setAction}
+        <FilterSelect label="Action" value={action} onChange={(v) => { setPage(0); setAction(v); }}
           options={['', ...Object.keys(ACTION_LABEL)]} labelKey={(k) => ACTION_LABEL[k] || 'All'} />
-        <FilterSelect label="Status" value={status} onChange={setStatus}
+        <FilterSelect label="Status" value={status} onChange={(v) => { setPage(0); setStatus(v); }}
           options={['', 'success', 'failed', 'locked']} />
         <TextField size="small" type="date" label="Date" value={date}
-          onChange={(e) => setDate(e.target.value)} sx={{ width: 160 }}
+          onChange={(e) => { setPage(0); setDate(e.target.value); }} sx={{ width: 160 }}
           InputLabelProps={{ shrink: true }} />
         <Box sx={{ flexGrow: 1 }} />
         <Button variant="outlined" startIcon={<Download />} href={exportUrl()}
@@ -300,7 +301,7 @@ function LoginActivityTable() {
           <TableBody>
             {rows.slice(page * 25, page * 25 + 25).map((r) => (
               <TableRow key={r.id}>
-                <TableCell fontWeight={600}>{r.username}</TableCell>
+                <TableCell sx={{ fontWeight: 600 }}>{r.username}</TableCell>
                 <TableCell>{r.role || '—'}</TableCell>
                 <TableCell>{ACTION_LABEL[r.action] || r.action}</TableCell>
                 <TableCell>
@@ -384,7 +385,10 @@ function EditMachineDialog({ machine, onClose, onSaved }) {
   const [form, setForm] = useState({});
   const [err, setErr] = useState('');
   useEffect(() => {
-    if (machine) setForm({ cycle_minutes: machine.cycle_minutes, fee_rm: machine.fee_rm, status: machine.status });
+    if (machine) {
+      setErr('');
+      setForm({ cycle_minutes: machine.cycle_minutes, fee_rm: machine.fee_rm, status: machine.status });
+    }
   }, [machine]);
   if (!machine) return null;
 
@@ -405,11 +409,12 @@ function EditMachineDialog({ machine, onClose, onSaved }) {
           {err && <Alert severity="error">{err}</Alert>}
           <TextField label="Cycle duration (minutes)" type="number" fullWidth value={form.cycle_minutes || ''}
             onChange={(e) => setForm({ ...form, cycle_minutes: e.target.value })} />
-          <TextField label="Fee (RM)" type="number" fullWidth value={form.fee_rm || ''}
+          <TextField label="Fee (RM)" type="number" fullWidth value={form.fee_rm ?? ''}
             onChange={(e) => setForm({ ...form, fee_rm: e.target.value })} />
           <TextField select label="Status" fullWidth value={form.status || ''}
-            onChange={(e) => setForm({ ...form, status: e.target.value })}>
-            {['available', 'reserved', 'in_use', 'finished', 'out_of_order', 'unknown'].map((s) => (
+            onChange={(e) => setForm({ ...form, status: e.target.value })}
+            helperText="Manual status is limited to safe values; cycle transitions are engine-driven">
+            {['available', 'out_of_order', 'unknown'].map((s) => (
               <MenuItem key={s} value={s}>{s.replace('_', ' ')}</MenuItem>
             ))}
           </TextField>
@@ -429,6 +434,7 @@ function UsersAdmin() {
   const [rows, setRows] = useState(null);
   const [q, setQ] = useState('');
   const [tmpPw, setTmpPw] = useState('');
+  const [userMsg, setUserMsg] = useState({ sev: 'success', msg: '' });
   useEffect(() => {
     api.get('/admin/students/', { params: q ? { q } : {} }).then(({ data }) => setRows(data)).catch(() => setRows([]));
   }, [q]);
@@ -438,20 +444,28 @@ function UsersAdmin() {
     try {
       const { data } = await api.post(`/admin/users/${u.id}/action/`, { action });
       if (data.temp_password) {
-        setTmpPw(`${u.username}: temporary password ${data.temp_password}`);
-        const { data: fresh } = await api.get('/admin/students/');
+        setUserMsg({ sev: 'success', msg: `${u.username}: temporary password ${data.temp_password}` });
+        // refresh with the CURRENT search query preserved
+        const { data: fresh } = await api.get('/admin/students/',
+          { params: q ? { q } : {} });
         setRows(fresh);
       } else {
         setRows(rows.map((r) => (r.id === u.id ? data : r)));
+        setUserMsg({ sev: 'success', msg: '' });
       }
     } catch (e) {
-      setTmpPw(e?.response?.data?.detail || 'Action failed.');
+      setUserMsg({ sev: 'error', msg: e?.response?.data?.detail || 'Action failed.' });
     }
   };
 
   return (
     <Box>
-      {tmpPw && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setTmpPw('')}>{tmpPw}</Alert>}
+      {(userMsg.msg || tmpPw) && (
+  <Alert severity={userMsg.sev || 'success'} sx={{ mb: 2 }}
+    onClose={() => { setUserMsg({ sev: 'success', msg: '' }); setTmpPw(''); }}>
+    {userMsg.msg || tmpPw}
+  </Alert>
+)}
       <TextField size="small" placeholder="Search students" value={q} onChange={(e) => setQ(e.target.value)}
         sx={{ mb: 2, minWidth: 260 }} InputProps={{ startAdornment: <Search fontSize="small" sx={{ mr: 1, color: 'text.secondary' }} /> }} />
       <TableContainer component={Card} variant="outlined" sx={{ borderRadius: 3 }}>
@@ -465,7 +479,7 @@ function UsersAdmin() {
           <TableBody>
             {rows.map((u) => (
               <TableRow key={u.id}>
-                <TableCell fontWeight={600}>{u.first_name} {u.last_name}</TableCell>
+                <TableCell sx={{ fontWeight: 600 }}>{u.first_name} {u.last_name}</TableCell>
                 <TableCell>{u.matric_number || '—'}</TableCell>
                 <TableCell>{u.email}</TableCell>
                 <TableCell align="right">{u.uses_count}</TableCell>
@@ -532,7 +546,7 @@ function PenaltiesAdmin() {
                   <Chip size="small" label="Unpaid" color="error" />}
               </TableCell>
               <TableCell align="right">
-                {!p.reversed_at && <Button size="small" onClick={() => setReverse(p)}>Reverse…</Button>}
+                {!p.reversed_at && !p.paid && <Button size="small" onClick={() => setReverse(p)}>Reverse…</Button>}
               </TableCell>
             </TableRow>
           ))}
@@ -656,7 +670,7 @@ function AuditLogTab() {
         <TableBody>
           {rows.map((r) => (
             <TableRow key={r.id}>
-              <TableCell fontWeight={600}>{r.actor || '—'}</TableCell>
+              <TableCell sx={{ fontWeight: 600 }}>{r.actor || '—'}</TableCell>
               <TableCell>{r.action}</TableCell>
               <TableCell>{r.target}</TableCell>
               <TableCell sx={{ maxWidth: 300 }}>{r.details}</TableCell>
@@ -732,7 +746,7 @@ function FeedbackTab() {
                 <Typography variant="caption" fontWeight={700}>Average rating</Typography>
               </Stack>
               <Stack direction="row" spacing={1} alignItems="center" mt={0.5}>
-                <Typography variant="h5" fontWeight={800}>{stats.average ?? '—'}</Typography>
+                <Typography variant="h5" fontWeight={800}>{stats.total ? stats.average : '—'}</Typography>
                 <Star sx={{ color: '#B37F0A', fontSize: 22 }} />
                 <Typography variant="caption" color="text.secondary">/ 5</Typography>
               </Stack>

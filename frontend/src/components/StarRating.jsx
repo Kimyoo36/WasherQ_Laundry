@@ -35,7 +35,7 @@ export function StarRating({ value, onChange, size = 32, readOnly = false }) {
 }
 
 /* Post-collection feedback pop-up: rate the cycle 1-5 stars + optional comment. */
-export function FeedbackDialog({ open, onClose, machineCode, usageId, onSubmit }) {
+export function FeedbackDialog({ open, onClose, machineCode, usageId, machineId, onSubmit }) {
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
@@ -45,7 +45,7 @@ export function FeedbackDialog({ open, onClose, machineCode, usageId, onSubmit }
     if (!rating) { setErr('Please pick a star rating.'); return; }
     setBusy(true); setErr('');
     try {
-      await onSubmit({ rating, comment, usage: usageId, machine: undefined });
+      await onSubmit({ rating, comment, usage: usageId, machine: machineId });
       setRating(0); setComment('');
       onClose();
     } catch (e) {
