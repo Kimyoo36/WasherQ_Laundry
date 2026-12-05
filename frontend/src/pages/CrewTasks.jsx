@@ -127,7 +127,7 @@ export default function CrewTasks() {
             <CardContent sx={{ py: 2, '&:last-child': { pb: 2 } }}>
               <Stack direction="row" alignItems="center" spacing={1.5} flexWrap="wrap" useFlexGap>
                 <Chip label={f.machine_code} color="primary" size="small" sx={{ fontWeight: 700 }} />
-                <Chip label={f.kind} size="small" variant="outlined" />
+                <Chip label={f.kind_label || f.kind} size="small" variant="outlined" />
                 <Chip label={f.status.replace('_', ' ')} size="small"
                   color={f.status === 'open' ? 'error' : 'warning'} />
                 <Box sx={{ flexGrow: 1 }} />

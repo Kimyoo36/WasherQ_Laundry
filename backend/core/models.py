@@ -203,10 +203,19 @@ class FaultReport(models.Model):
     class Kind(models.TextChoices):
         FAULTY = "faulty", "Faulty"
         DIRTY = "dirty", "Dirty"
+        MECHANICAL = "mechanical", "Mechanical / Won't start"
+        LEAK = "leak", "Water leak / Soap overflow"
+        NOT_HEATING = "not_heating", "Not heating / Not drying properly"
+        PAYMENT_ERROR = "payment_error", "Payment / Start error"
+        UNATTENDED = "unattended", "Unattended clothes / Leftover items"
+
+    # kinds that take the machine out of service; the rest (payment_error,
+    # unattended, dirty) notify staff without blocking booking
+    BLOCKING_KINDS = {Kind.FAULTY, Kind.MECHANICAL, Kind.LEAK, Kind.NOT_HEATING}
 
     machine = models.ForeignKey("Machine", on_delete=models.CASCADE, related_name="faults")
     reported_by = models.ForeignKey("User", null=True, blank=True, on_delete=models.SET_NULL)
-    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.FAULTY)
+    kind = models.CharField(max_length=20, choices=Kind.choices, default=Kind.MECHANICAL)
     description = models.TextField()
     photo = models.CharField(max_length=500, blank=True)  # URL / filename
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.OPEN)
@@ -224,7 +233,7 @@ class FaultReport(models.Model):
         # closed honestly when the fault is resolved (see update_fault).
         creating = self.pk is None
         super().save(*args, **kwargs)
-        if creating and self.kind == FaultReport.Kind.FAULTY:
+        if creating and self.kind in FaultReport.BLOCKING_KINDS:
             if self.machine.status != Machine.Status.OUT_OF_ORDER:
                 self.machine.status = Machine.Status.OUT_OF_ORDER
                 self.machine.save(update_fields=["status", "updated_at"])

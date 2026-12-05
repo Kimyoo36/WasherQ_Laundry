@@ -7,6 +7,14 @@ import { ReportProblem, CameraAlt, Delete, PhotoCamera } from '@mui/icons-materi
 import api from '../api';
 import FaultPhotoThumb from '../components/FaultPhotoThumb';
 
+const PROBLEM_TYPES = [
+  ['mechanical', "Mechanical / Won't start (broken door, spin, power)", true],
+  ['leak', 'Water leak / Soap overflow (drain leak, suds spilling)', true],
+  ['not_heating', 'Not heating / Not drying properly (dryer heat issue)', true],
+  ['payment_error', 'Payment / Start error (paid but machine did not start)', false],
+  ['unattended', 'Unattended clothes / Leftover items inside drum', false],
+];
+
 const STATUS_CHIP = {
   open: { label: 'Open', color: 'error' },
   in_repair: { label: 'In repair', color: 'warning' },
@@ -20,7 +28,7 @@ const dt = (iso) => iso ? new Date(iso).toLocaleString([], {
 export default function ReportFaultPage() {
   const [machines, setMachines] = useState([]);
   const [myFaults, setMyFaults] = useState([]);
-  const [form, setForm] = useState({ machine: '', kind: 'faulty', description: '' });
+  const [form, setForm] = useState({ machine: '', kind: 'mechanical', description: '' });
   const [photoFile, setPhotoFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState('');
   const [done, setDone] = useState('');
@@ -62,11 +70,12 @@ export default function ReportFaultPage() {
       fd.append('description', form.description);
       if (photoFile) fd.append('photo_file', photoFile);
       await api.post('/faults/report/', fd);
+      const blocking = PROBLEM_TYPES.find((p) => p[0] === form.kind)?.[1];
       setDoneSeverity('success');
-      setDone(form.kind === 'faulty'
+      setDone(blocking
         ? 'Report submitted. The maintenance crew has been notified and the machine is blocked from booking.'
-        : 'Report submitted. The maintenance crew has been notified for cleaning.');
-      setForm({ machine: '', kind: 'faulty', description: '' });
+        : 'Report submitted. Staff have been notified — the machine stays bookable.');
+      setForm({ machine: '', kind: 'mechanical', description: '' });
       removePhoto();
       load(); // refresh My Reported Faults
     } catch (e) {
@@ -106,9 +115,16 @@ export default function ReportFaultPage() {
               <InputLabel>Problem type</InputLabel>
               <Select value={form.kind} label="Problem type"
                 onChange={(e) => setForm({ ...form, kind: e.target.value })}>
-                <MenuItem value="faulty">Faulty (machine not working)</MenuItem>
-                <MenuItem value="dirty">Dirty (needs cleaning)</MenuItem>
+                {PROBLEM_TYPES.map(([v, label]) => (
+                  <MenuItem key={v} value={v}>{label}</MenuItem>
+                ))}
               </Select>
+              <Typography variant="caption" sx={{ mt: 0.5, display: 'block' }}
+                color={PROBLEM_TYPES.find((p) => p[0] === form.kind)?.[1] ? 'error' : 'text.secondary'}>
+                {PROBLEM_TYPES.find((p) => p[0] === form.kind)?.[1]
+                  ? 'This type marks the machine Out of Order so it cannot be booked.'
+                  : 'This type notifies staff without blocking booking.'}
+              </Typography>
             </FormControl>
             <TextField label="Describe the problem" multiline rows={4} fullWidth
               value={form.description}
@@ -164,8 +180,9 @@ export default function ReportFaultPage() {
                       <CameraAlt color="disabled" fontSize="small" />
                     </Box>}
                 <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-                  <Stack direction="row" spacing={1} alignItems="center" mb={0.5}>
+                  <Stack direction="row" spacing={1} alignItems="center" mb={0.5} useFlexGap flexWrap="wrap">
                     <Chip label={f.machine_code} size="small" color="primary" sx={{ fontWeight: 700 }} />
+                    <Chip label={f.kind_label || f.kind} size="small" variant="outlined" />
                     <Chip label={chip.label} size="small" color={chip.color} variant="outlined" />
                     <Box sx={{ flexGrow: 1 }} />
                     <Typography variant="caption" color="text.secondary">{dt(f.created_at)}</Typography>

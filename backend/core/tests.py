@@ -476,3 +476,84 @@ class FeedbackTests(TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()['stats']['total'], 2)
         self.assertEqual(r.json()['stats']['average'], 4.0)
+
+
+class FaultKindTests(TestCase):
+    """Blocking kinds take machines out of order (+ refund); non-blocking kinds
+    never block booking."""
+
+    def setUp(self):
+        self.s = make_student('kinds@siswa.ukm.edu.my', wallet_balance=Decimal('10.00'))
+        self.c = Client(SERVER_NAME='localhost')
+
+    def _machine(self, code):
+        return Machine.objects.create(code=code, machine_type='washer')
+
+    def test_blocking_kinds_mark_ooo(self):
+        for kind in ('mechanical', 'leak', 'not_heating', 'faulty'):
+            m = self._machine('W' + kind[:3])
+            self.c.force_login(self.s)
+            r = self.c.post('/api/faults/report/', {
+                'machine': m.id, 'kind': kind, 'description': 'Something is broken.'})
+            self.assertEqual(r.status_code, 201, (kind, r.json()))
+            m.refresh_from_db()
+            self.assertEqual(m.status, Machine.Status.OUT_OF_ORDER, kind)
+
+    def test_non_blocking_kinds_do_not_mark_ooo(self):
+        for kind in ('payment_error', 'unattended', 'dirty'):
+            m = self._machine('W' + kind[:4])
+            self.c.force_login(self.s)
+            r = self.c.post('/api/faults/report/', {
+                'machine': m.id, 'kind': kind, 'description': 'Staff should look at this.'})
+            self.assertEqual(r.status_code, 201, (kind, r.json()))
+            m.refresh_from_db()
+            self.assertEqual(m.status, Machine.Status.AVAILABLE, kind)
+            self.assertEqual(FaultReport.objects.filter(machine=m).count(), 1)
+
+    def test_blocking_kind_on_running_machine_refunds(self):
+        m = self._machine('WRF')
+        m.status = Machine.Status.IN_USE
+        m.current_user = self.s
+        m.cycle_started_at = timezone.now()
+        m.cycle_ends_at = timezone.now() + timedelta(minutes=30)
+        m.save()
+        UsageRecord.objects.create(user=self.s, machine=m,
+                                   started_at=timezone.now(), fee_rm=m.fee_rm)
+        self.c.force_login(self.s)
+        r = self.c.post('/api/faults/report/', {
+            'machine': m.id, 'kind': 'leak', 'description': 'Water everywhere.'})
+        self.assertEqual(r.status_code, 201)
+        self.s.refresh_from_db()
+        self.assertEqual(self.s.wallet_balance, Decimal('15.00'))  # 10 + 5 refund
+
+    def test_kind_label_in_response(self):
+        m = self._machine('WLB')
+        self.c.force_login(self.s)
+        r = self.c.post('/api/faults/report/', {
+            'machine': m.id, 'kind': 'payment_error', 'description': 'Paid, no start.'})
+        self.assertEqual(r.json()['kind_label'], 'Payment / Start error')
+
+
+class SeedAvailabilityTests(TestCase):
+    """The seeded demo board must leave bookable washers AND dryers, with the
+    D2 photo fault resolved and W4's open."""
+
+    def test_seed_availability(self):
+        from django.core.management import call_command
+        call_command('seed', verbosity=0)
+        from core import engine
+        engine.tick()
+        washers = Machine.objects.filter(machine_type='washer')
+        dryers = Machine.objects.filter(machine_type='dryer')
+        self.assertGreaterEqual(washers.filter(status=Machine.Status.AVAILABLE).count(), 2)
+        self.assertGreaterEqual(dryers.filter(status=Machine.Status.AVAILABLE).count(), 2)
+        d2 = Machine.objects.get(code='D2')
+        self.assertEqual(d2.status, Machine.Status.AVAILABLE)
+        d2f = FaultReport.objects.get(machine=d2)
+        self.assertEqual(d2f.status, FaultReport.Status.RESOLVED)
+        self.assertEqual(d2f.photo, '/faults/dryer-door-fault.png')
+        w4 = Machine.objects.get(code='W4')
+        self.assertEqual(w4.status, Machine.Status.OUT_OF_ORDER)
+        w4f = FaultReport.objects.get(machine=w4)
+        self.assertEqual(w4f.status, FaultReport.Status.OPEN)
+        self.assertEqual(w4f.photo, '/faults/washer-soap-overflow.png')

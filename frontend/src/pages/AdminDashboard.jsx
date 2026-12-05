@@ -616,7 +616,7 @@ function FaultsAdmin() {
               <TableCell>
                 {f.photo ? <FaultPhotoThumb src={f.photo} alt={`Fault photo for ${f.machine_code}`} size={44} /> : '—'}
               </TableCell>
-              <TableCell>{f.kind}</TableCell>
+              <TableCell>{f.kind_label || f.kind}</TableCell>
               <TableCell sx={{ maxWidth: 260 }}>{f.description}</TableCell>
               <TableCell>{f.reporter || '—'}</TableCell>
               <TableCell>

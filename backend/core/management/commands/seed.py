@@ -127,12 +127,11 @@ class Command(BaseCommand):
             m.save()
 
         # ---- board per the demo notes ----
-        # Daniel: active booking (hold) on a washer
-        w1 = machines['W1']
-        w1.status = Machine.Status.RESERVED
-        w1.current_user = daniel
-        w1.hold_expires_at = now + timedelta(minutes=9)
-        w1.save()
+        # W1: Available (Daniel's demo hold moved to D5 per the board plan)
+        machines['W1'].status = Machine.Status.AVAILABLE
+        machines['W1'].current_user = None
+        machines['W1'].hold_expires_at = None
+        machines['W1'].save()
 
         # background life: two running machines (other students)
         def start(code, u, minutes_in):
@@ -144,8 +143,8 @@ class Command(BaseCommand):
             m.save()
             UsageRecord.objects.create(user=u, machine=m,
                                        started_at=m.cycle_started_at, fee_rm=m.fee_rm)
-        start('W2', nurul, 22)     # Nurul's 10th cycle is running -> voucher on finish
-        start('D1', aisyah, 15)
+        start('W2', nurul, 10)     # Nurul's 10th cycle is running -> voucher on finish
+        start('D1', aisyah, 5)
 
         # Kevin: finished washer, collected late -> unpaid RM1 penalty
         w3 = machines['W3']
@@ -163,13 +162,14 @@ class Command(BaseCommand):
         # ---- fault reports with evidence photos ----
         # clear ALL seeded faults so re-running seed never leaves duplicates
         FaultReport.objects.all().delete()
+        QueueEntry.objects.all().delete()
 
-        # W4: out of order — open fault reported by Siti with a photo
+        # W4: OUT_OF_ORDER — open soap-overflow fault reported by Siti with a photo
         w4 = machines['W4']
         w4.status = Machine.Status.OUT_OF_ORDER
         w4.save()
         FaultReport.objects.create(
-            machine=w4, reported_by=siti, kind=FaultReport.Kind.FAULTY,
+            machine=w4, reported_by=siti, kind=FaultReport.Kind.LEAK,
             description='Soap suds overflowing from the washer door mid-cycle and '
                         'spilling onto the floor. Please check the detergent drawer and drain.',
             photo='/faults/washer-soap-overflow.png',
@@ -181,33 +181,28 @@ class Command(BaseCommand):
         d4.demo_offline = True
         d4.save()
 
-        # Queue demo: only meaningful when every dryer is non-available, otherwise
-        # the engine instantly auto-assigns a free dryer and empties the queue (H10).
-        # D1 (Aisyah), D3 (Farid) and D5 (Kevin) are IN_USE, D4 is offline, and D2
-        # is OUT_OF_ORDER on a fault reported by Daniel with a photo — all five
-        # dryers are non-available, so the queue demo (nurul #1, siti #2) holds.
-        d2 = machines['D2']
-        d2.status = Machine.Status.OUT_OF_ORDER
-        d2.save()
+        # D2: REPAIRED — resolved fault with the broken-door photo. NOTE: the
+        # fault is created FIRST (its save() would mark an available machine
+        # OUT_OF_ORDER), then D2 is explicitly returned to AVAILABLE.
         FaultReport.objects.create(
-            machine=d2, reported_by=daniel, kind=FaultReport.Kind.FAULTY,
-            description='Dryer door latch is broken and will not close properly, '
-                        'so the cycle cannot start.',
+            machine=machines['D2'], reported_by=daniel, kind=FaultReport.Kind.MECHANICAL,
+            description='Dryer door latch was broken and would not close properly.',
             photo='/faults/dryer-door-fault.png',
-            status=FaultReport.Status.IN_REPAIR, assigned_to=crew['hafiz'],
+            status=FaultReport.Status.RESOLVED, assigned_to=crew['hafiz'],
+            resolved_at=now - timedelta(hours=3),
+            resolution_notes='Replaced broken door latch and tested a full dry cycle. '
+                             'Machine is back in service.',
         )
-        start('D5', kevin, 10)
-        d3 = machines['D3']
-        d3.status = Machine.Status.IN_USE
-        d3.current_user = farid
-        d3.cycle_started_at = now - timedelta(minutes=5)
-        d3.cycle_ends_at = d3.cycle_started_at + timedelta(minutes=d3.cycle_minutes)
-        d3.save()
-        from core.models import UsageRecord as _UR
-        _UR.objects.get_or_create(user=farid, machine=d3, started_at=d3.cycle_started_at,
-                                  defaults={'fee_rm': d3.fee_rm})
-        QueueEntry.objects.create(machine_type=Machine.Type.DRYER, user=nurul, position=1)
-        QueueEntry.objects.create(machine_type=Machine.Type.DRYER, user=siti, position=2)
+        d2 = machines['D2']
+        d2.status = Machine.Status.AVAILABLE
+        d2.save()
+
+        # D5: RESERVED for Daniel (12-minute hold left) — shows the hold countdown
+        d5 = machines['D5']
+        d5.status = Machine.Status.RESERVED
+        d5.current_user = daniel
+        d5.hold_expires_at = now + timedelta(minutes=12)
+        d5.save()
 
         # Farid: one claimed (unused) RM1 voucher
         Voucher.objects.create(user=farid, issued_for_use=10,

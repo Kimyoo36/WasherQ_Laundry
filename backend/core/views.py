@@ -606,7 +606,7 @@ class ReportFaultView(generics.ListCreateAPIView):
             was_in_use = machine.status == Machine.Status.IN_USE
             f = serializer.save(reported_by=self.request.user)
             audit(self.request.user, 'report_fault', f.machine.code, f.description[:120])
-            if f.kind == FaultReport.Kind.FAULTY and was_in_use:
+            if f.kind in FaultReport.BLOCKING_KINDS and was_in_use:
                 engine.refund_faulted_cycle(machine, actor=self.request.user)
         out = FaultSerializer(f).data
         return Response(out, status=201)

@@ -295,6 +295,7 @@ function Board() {
                 <Grid item xs={6} sm={4} md={2.4} sx={{ maxWidth: { md: '20%' } }} key={m.code}>
                   <MachineCard m={m} nowMs={nowMs} isMine={m.current_user === user.id}
                     queueWaiting={data.queue_counts?.[type] || 0}
+                    allBusy={allBusy(type)}
                     justChanged={changedCodes.has(m.code)}
                     onBook={() => book(m)} onPay={() => setPayMachine(m)}
                     onCollect={() => collect(m)}
@@ -328,7 +329,7 @@ function Board() {
       {/* pricing companion: sticky on desktop, stacked on mobile */}
       <Box sx={{
         width: { lg: 300 }, flexShrink: 0,
-        position: { lg: 'sticky' }, top: { lg: 90 },
+        position: { lg: 'sticky' }, top: { lg: 124 },
         display: { xs: 'none', lg: 'block' },
       }}>
         <PricingTriangle />

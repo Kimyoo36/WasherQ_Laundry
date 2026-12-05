@@ -21,20 +21,23 @@ function fmt(ms) {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+/* Short visible card text (fits 2-per-row 360px cards). The full
+   descriptive sentence stays in ariaLabel() and the Tooltip. */
 export function statusText(m, nowMs) {
   switch (m.status) {
     case 'available':
       return 'Available';
     case 'reserved':
-      return `Reserved ${fmt(new Date(m.hold_expires_at) - nowMs)}`;
+      return `Hold ${fmt(new Date(m.hold_expires_at) - nowMs)}`;
     case 'in_use':
       return `${fmt(new Date(m.cycle_ends_at) - nowMs)} left`;
     case 'finished':
-      return `Finished — collect within ${fmt(new Date(m.collect_deadline) - nowMs)}`;
+      return new Date(m.collect_deadline) - nowMs > 0
+        ? `Collect ${fmt(new Date(m.collect_deadline) - nowMs)}` : 'Overdue';
     case 'out_of_order':
       return 'Out of Order';
     default:
-      return 'Status unknown';
+      return 'Offline';
   }
 }
 
@@ -42,12 +45,23 @@ export function ariaLabel(m, nowMs) {
   const type = m.machine_type === 'washer' ? 'Washer' : 'Dryer';
   const num = m.code ? m.code.replace(/^[WD]/, '') : '';
   const dot = STATUS_DOTS[m.status]?.label || m.status;
-  const t = statusText(m, nowMs);
-  return `${type} ${num}, ${dot}, ${t}`;
+  const ms = m.status === 'finished'
+    ? new Date(m.collect_deadline) - nowMs
+    : m.status === 'reserved' ? new Date(m.hold_expires_at) - nowMs
+    : m.status === 'in_use' ? new Date(m.cycle_ends_at) - nowMs : 0;
+  const full = {
+    available: 'Available to book',
+    reserved: `Reserved — hold ends in ${fmt(ms)}`,
+    in_use: `In use — ${fmt(ms)} left`,
+    finished: ms > 0 ? `Finished — collect within ${fmt(ms)}` : 'Finished — overdue',
+    out_of_order: 'Out of order',
+    unknown: 'Status unknown',
+  }[m.status] || statusText(m, nowMs);
+  return `${type} ${num}, ${dot}, ${full}`;
 }
 
 export default function MachineCard({
-  m, nowMs, isMine = false, queueWaiting = 0,
+  m, nowMs, isMine = false, queueWaiting = 0, allBusy = false,
   onBook, onPay, onCollect, onJoinQueue, onMarkOOO, readOnly = false, justChanged = false,
 }) {
   const dot = STATUS_DOTS[m.status] || STATUS_DOTS.unknown;
@@ -62,7 +76,7 @@ export default function MachineCard({
     if (m.status === 'reserved' && isMine && onPay) {
       return <Button fullWidth size="small" variant="contained" onClick={() => onPay(m)}>Pay & Start</Button>;
     }
-    if (m.status === 'in_use' && onJoinQueue) {
+    if (m.status === 'in_use' && !isMine && allBusy && onJoinQueue) {
       return (
         <Button fullWidth size="small" variant="outlined" onClick={() => onJoinQueue(m)}>
           Join Queue{queueWaiting ? ` (${queueWaiting} waiting)` : ''}
@@ -109,13 +123,16 @@ export default function MachineCard({
         <Tooltip title={label}>
           <Box
             role="status" aria-label={label}
-            sx={{ display: 'flex', alignItems: 'center', gap: 0.9, minHeight: 22 }}>
+            sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center',
+              width: '100%', minWidth: 0, minHeight: 22, gap: 0.9 }}>
             <Box aria-hidden="true" sx={{
               width: 12, height: 12, borderRadius: '50%', flexShrink: 0,
               bgcolor: dot.color,
               boxShadow: '0 0 0 2px rgba(0,0,0,0.06)',
             }} />
-            <Typography variant="body2" color="text.secondary" fontWeight={600} noWrap>
+            <Typography variant="body2" color="text.secondary" fontWeight={600}
+              sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap' }}>
               {text}
             </Typography>
           </Box>

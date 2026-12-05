@@ -130,11 +130,13 @@ class FaultSerializer(serializers.ModelSerializer):
     machine_code = serializers.CharField(source='machine.code', read_only=True)
     reporter = serializers.CharField(source='reported_by.username', read_only=True, default=None)
     assignee = serializers.CharField(source='assigned_to.username', read_only=True, default=None)
+    kind_label = serializers.CharField(source='get_kind_display', read_only=True)
 
     class Meta:
         model = FaultReport
         fields = [
-            'id', 'machine', 'machine_code', 'reported_by', 'reporter', 'kind', 'description',
+            'id', 'machine', 'machine_code', 'reported_by', 'reporter', 'kind',
+            'kind_label', 'description',
             'photo', 'status', 'assigned_to', 'assignee', 'created_at', 'resolved_at', 'resolution_notes',
         ]
         read_only_fields = ['reported_by', 'status', 'resolved_at',
