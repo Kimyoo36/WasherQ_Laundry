@@ -127,12 +127,15 @@ export default function LoginPage({ flash, dark, onToggleDark }) {
         </Tooltip>
         <Avatar sx={{ bgcolor: 'primary.main' }}><LocalLaundryService fontSize="small" /></Avatar>
         <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-          <Typography fontWeight={700} noWrap sx={{ fontSize: { xs: 15, md: 17 } }}>
+          <Typography fontWeight={700} noWrap sx={{ fontSize: { xs: 13, md: 17 } }}>
             Online Laundry Universiti Kebangsaan Malaysia
           </Typography>
-          <Typography variant="caption" color="text.secondary" noWrap>
-            Campus laundry room · real-time machine status
-          </Typography>
+          <Box sx={{ minWidth: 0, maxWidth: { xs: 168, sm: 260 }, overflow: 'hidden' }}>
+            <Typography variant="caption" color="text.secondary" noWrap
+              sx={{ display: 'block' }}>
+              Campus laundry room · real-time machine status
+            </Typography>
+          </Box>
         </Box>
         {mode !== 'admin' ? (
           <Button
@@ -159,9 +162,10 @@ export default function LoginPage({ flash, dark, onToggleDark }) {
         px: 2, pb: 6, flexDirection: { xs: 'column', md: 'row' }, gap: { xs: 4, md: 10 } }}>
 
         {/* ---------- left: welcome + live preview ---------- */}
-        <Box sx={{ maxWidth: 460, display: { xs: mode !== 'login' ? 'none' : 'block', md: 'block' },
+        <Box sx={{ maxWidth: 460, width: '100%', minWidth: 0,
+          display: { xs: mode !== 'login' ? 'none' : 'block', md: 'block' },
           textAlign: { xs: 'center', md: 'left' } }}>
-          <Typography variant="h4" fontWeight={800} mb={1.5}>
+          <Typography variant="h4" fontWeight={800} mb={1.5} sx={{ fontSize: { xs: '1.6rem', md: '2.125rem' } }}>
             Skip the queue,<br />not the laundry.
           </Typography>
           <Typography color="text.secondary" mb={3}>
@@ -181,12 +185,19 @@ export default function LoginPage({ flash, dark, onToggleDark }) {
                   value={preview ? `${preview.dryers_available} / ${preview.dryers}` : '—'} />
               </Stack>
               {preview?.machines && (
-                <Box component="table" sx={{ borderCollapse: 'collapse', width: '100%', mb: 1 }}>
-                  <Box component="tbody">
-                    <PreviewRow label="Upper (Washers)"
-                      cells={preview.machines.filter((m) => m.machine_type === 'washer')} />
-                    <PreviewRow label="Lower (Dryers)"
-                      cells={preview.machines.filter((m) => m.machine_type === 'dryer')} />
+                <Box sx={{ mb: 1, display: 'block', width: '100%', maxWidth: '100%',
+                  overflowX: 'auto', overflowY: 'hidden',
+                  '&::-webkit-scrollbar': { height: 4 },
+                  '&::-webkit-scrollbar-thumb': { bgcolor: 'divider', borderRadius: 2 } }}>
+                  <Box component="table" sx={{
+                    borderCollapse: 'collapse', mx: 'auto', display: 'table',
+                    tableLayout: 'fixed', width: 'max-content' }}>
+                    <Box component="tbody">
+                      <PreviewRow label="Upper (Washers)"
+                        cells={preview.machines.filter((m) => m.machine_type === 'washer')} />
+                      <PreviewRow label="Lower (Dryers)"
+                        cells={preview.machines.filter((m) => m.machine_type === 'dryer')} />
+                    </Box>
                   </Box>
                 </Box>
               )}
@@ -201,7 +212,8 @@ export default function LoginPage({ flash, dark, onToggleDark }) {
           <Box mt={2.5} display={{ xs: 'none', md: 'block' }}>
             <PricingTriangle compact />
           </Box>
-          <Stack direction="row" spacing={2.5} mt={3} justifyContent={{ xs: 'center', md: 'flex-start' }}>
+          <Stack direction="row" spacing={{ xs: 1.5, md: 2.5 }} mt={3} flexWrap="wrap"
+            useFlexGap justifyContent={{ xs: 'flex-start', md: 'flex-start' }}>
             <Feature icon={<CheckCircle color="success" />} text="No more wasted trips" />
             <Feature icon={<ReportProblem color="error" />} text="Report faulty machines" />
             <Feature icon={<School color="primary" />} text="RM1 voucher every 10th use" />
@@ -209,7 +221,7 @@ export default function LoginPage({ flash, dark, onToggleDark }) {
         </Box>
 
         {/* ---------- right: the card ---------- */}
-        <Card elevation={6} sx={{ width: '100%', maxWidth: 420, borderRadius: 4 }}>
+        <Card elevation={6} sx={{ width: '100%', maxWidth: 420, borderRadius: 4, minWidth: 0 }}>
           <CardContent sx={{ p: { xs: 3, sm: 4 } }}>
             {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
             {flash && !error && <Alert severity="info" sx={{ mb: 2 }}>{flash}</Alert>}
@@ -441,7 +453,7 @@ function PreviewRow({ label, cells }) {
     <Box component="tr">
       <Box component="td" sx={{ pr: 1, verticalAlign: 'middle' }}>
         <Typography variant="caption" color="text.secondary" fontWeight={700}
-          sx={{ whiteSpace: 'nowrap' }}>{label}</Typography>
+          sx={{ whiteSpace: 'nowrap', fontSize: { xs: 9.5, sm: 11 } }}>{label}</Typography>
       </Box>
       {cells.map((m) => (
         <Box component="td" key={m.code} sx={{ py: 0.4, px: 0.5, verticalAlign: 'middle' }}>
@@ -462,13 +474,15 @@ function PreviewSlot({ m }) {
   return (
     <Box aria-label={`${m.code}, ${short}`} sx={{
       border: '1px solid', borderColor: 'divider', borderRadius: 1.5,
-      px: 1, py: 0.6, textAlign: 'center', minWidth: 62,
+      px: { xs: 0.5, sm: 1 }, py: 0.6, textAlign: 'center',
+      width: { xs: 48, sm: 62 }, maxWidth: { xs: 48, sm: 62 },
     }}>
       <Typography fontWeight={800} fontSize={13} lineHeight={1.2}>{m.code}</Typography>
-      <Stack direction="row" spacing={0.6} alignItems="center" justifyContent="center">
-        <Box aria-hidden="true" sx={{ width: 9, height: 9, borderRadius: '50%', bgcolor: dot.color }} />
+      <Stack direction="row" spacing={0.6} alignItems="center" justifyContent="center"
+        sx={{ minWidth: 0 }}>
+        <Box aria-hidden="true" sx={{ width: 9, height: 9, borderRadius: '50%', bgcolor: dot.color, flexShrink: 0 }} />
         <Typography variant="caption" color="text.secondary" noWrap
-          sx={{ fontSize: 10.5, fontWeight: 600 }}>{short}</Typography>
+          sx={{ fontSize: 10.5, fontWeight: 600, minWidth: 0 }}>{short}</Typography>
       </Stack>
     </Box>
   );
@@ -493,7 +507,8 @@ function Feature({ icon, text }) {
   return (
     <Stack direction="row" spacing={0.75} alignItems="center">
       {icon}
-      <Typography variant="caption" color="text.secondary" fontWeight={600}>{text}</Typography>
+      <Typography variant="caption" color="text.secondary" fontWeight={600}
+        sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{text}</Typography>
     </Stack>
   );
 }
