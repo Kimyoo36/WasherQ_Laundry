@@ -1,4 +1,5 @@
-"""Shared pricing helpers (RM 5 washer / RM 6 dryer)."""
+"""Pricing helpers shared by the data migration and tests.
+Washers RM 5.00 / Dryers RM 6.00."""
 from decimal import Decimal
 
 

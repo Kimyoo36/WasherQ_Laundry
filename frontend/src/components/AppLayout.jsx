@@ -18,7 +18,7 @@ const IDLE_WARN_MS = 28 * 60 * 1000;       // warn at 28 min
 const ROLE_LABEL = { student: 'Student', owner: 'Admin', crew: 'Crew' };
 
 export default function AppLayout({ dark, onToggleDark, children }) {
-  const { user, logout } = useAuth();
+  const { user, setUser } = useAuth();
   const navigate = useNavigate();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [warnOpen, setWarnOpen] = useState(false);
@@ -28,10 +28,13 @@ export default function AppLayout({ dark, onToggleDark, children }) {
   const logoutTimer = useRef(null);
 
   const doLogout = async (reason = 'manual', message = 'You have been logged out.') => {
+    // ONE call: this posts the activity record and ends the session server-side.
+    // auth.logout() would post /auth/logout/ a second time (403); we just clear
+    // the local user instead.
     try {
       await api.post('/auth/logout/', { reason });
     } catch { /* session may already be gone */ }
-    await logout();
+    setUser(null);
     clearTimeout(warnTimer.current);
     clearTimeout(logoutTimer.current);
     navigate('/login', { replace: true, state: { message } });

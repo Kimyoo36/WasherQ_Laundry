@@ -138,6 +138,7 @@ class UsageRecord(models.Model):
     fee_rm = models.DecimalField(max_digits=5, decimal_places=2)
     voucher_applied = models.BooleanField(default=False)
     combo_dryer = models.BooleanField(default=False)  # auto-queue for a dryer when the wash ends
+    combo_handed_off = models.BooleanField(default=False)  # engine: hand-off already done
 
     class Meta:
         ordering = ["-started_at"]

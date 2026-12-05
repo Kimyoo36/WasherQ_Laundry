@@ -32,9 +32,9 @@ urlpatterns = [
     # wallet + push + basket + peak hours
     path('api/me/wallet/', views.wallet_view),
     path('api/me/wallet/topup/', views.wallet_topup),
-    path('api/push/subscribe/', views.push_subscription),
+    path('api/push/subscribe/', views.push_subscribe),
     path('api/push/key/', views.push_key),
-    path('api/push/unsubscribe/', views.push_subscription),
+    path('api/push/unsubscribe/', views.push_unsubscribe),
     path('api/basket/', views.basket_view),
     path('api/basket/<int:pk>/claim/', views.basket_claim),
     path('api/board/peak-hours/', views.peak_hours),

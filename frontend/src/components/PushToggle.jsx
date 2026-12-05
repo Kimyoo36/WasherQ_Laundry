@@ -51,7 +51,11 @@ export default function PushToggle({ defaultOn = false }) {
           await sub.unsubscribe();
         }
       }
-    } catch { /* permission denied or network error: stay with in-app alerts */ }
+    } catch {
+      // permission denied or network error: revert the switch, stay in-app
+      setOn(!next);
+      localStorage.setItem('ukm-push', !next ? '1' : '0');
+    }
   };
 
   return (

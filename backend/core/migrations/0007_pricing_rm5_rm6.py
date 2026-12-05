@@ -1,6 +1,6 @@
 from django.db import migrations
 
-from core.migrations._pricing_helpers import update_fees, restore_fees
+from core.pricing import update_fees, restore_fees
 
 
 class Migration(migrations.Migration):

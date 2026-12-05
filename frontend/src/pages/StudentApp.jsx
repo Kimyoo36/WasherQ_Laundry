@@ -17,6 +17,7 @@ import { useAuth } from '../auth';
 import HistoryPage from './HistoryPage';
 import VouchersPage from './VouchersPage';
 import ReportFaultPage from './ReportFaultPage';
+import AccountActivity from './AccountActivity';
 import MachineCard, { StatusLegend } from '../components/MachineCard';
 import PricingTriangle from '../components/PricingTriangle';
 import PeakHoursCard from '../components/PeakHoursCard';
@@ -43,6 +44,7 @@ export default function StudentApp() {
       {tab === 'history' && <HistoryPage />}
       {tab === 'vouchers' && <VouchersPage />}
       {tab === 'report' && <ReportFaultPage />}
+      {tab === 'account' && <AccountActivity />}
       <BottomNav tab={tab} onGo={go} />
     </Box>
   );

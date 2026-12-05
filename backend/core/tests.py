@@ -7,9 +7,9 @@ from decimal import Decimal
 from django.test import TestCase, Client
 from django.utils import timezone
 
-from core.models import (User, Machine, UsageRecord, Payment, QueueEntry,
-                         Notification, WalletTransaction, HoldingBasketItem,
-                         AuditLog)
+from core.models import (User, Machine, UsageRecord, Payment, Penalty,
+                         QueueEntry, Notification, WalletTransaction,
+                         HoldingBasketItem, AuditLog)
 from core import engine
 
 
@@ -28,7 +28,7 @@ class PricingTests(TestCase):
         self.assertEqual(w.fee_rm, Decimal('5.00'))
         self.assertEqual(d.fee_rm, Decimal('6.00'))
         # the pricing data migration updates existing rows per type
-        from core.migrations import _pricing_helpers
+        from core import pricing as _pricing_helpers
         _pricing_helpers.update_fees(None, None)
 
         self.assertEqual(w.fee_rm, Decimal('5.00'))
@@ -231,3 +231,108 @@ class PeakHoursTests(TestCase):
         self.assertEqual(len(data['labels']), 15)
         self.assertEqual(len(data['weekday']), 15)
         self.assertIn('quietest_hours', data)
+
+
+class FaultReportRegressionTests(TestCase):
+    """ERR-01/ERR-02: fault reports must save, take the machine OOO and refund
+    an interrupted cycle via the API (not just engine calls)."""
+
+    def setUp(self):
+        self.s = make_student('faulty@siswa.ukm.edu.my', wallet_balance=Decimal('0.00'))
+        self.w = Machine.objects.create(code='W1', machine_type='washer')
+        self.c = Client(SERVER_NAME='localhost')
+
+    def test_report_creates_and_marks_ooo(self):
+        self.c.force_login(self.s)
+        r = self.c.post('/api/faults/report/', {
+            'machine': self.w.id, 'kind': 'faulty', 'description': 'Leaking badly.'})
+        self.assertEqual(r.status_code, 201, r.json())
+        self.w.refresh_from_db()
+        self.assertEqual(self.w.status, Machine.Status.OUT_OF_ORDER)
+
+    def test_report_on_running_machine_auto_refunds(self):
+        self.w.status = Machine.Status.IN_USE
+        self.w.current_user = self.s
+        self.w.cycle_started_at = timezone.now()
+        self.w.cycle_ends_at = timezone.now() + timedelta(minutes=30)
+        self.w.save()
+        UsageRecord.objects.create(user=self.s, machine=self.w,
+                                   started_at=timezone.now(), fee_rm=self.w.fee_rm)
+        self.c.force_login(self.s)
+        r = self.c.post('/api/faults/report/', {
+            'machine': self.w.id, 'kind': 'faulty', 'description': 'Died mid-wash.'})
+        self.assertEqual(r.status_code, 201)
+        self.s.refresh_from_db()
+        self.assertEqual(self.s.wallet_balance, Decimal('5.00'))  # fee refunded
+        self.assertTrue(WalletTransaction.objects.filter(
+            user=self.s, kind='refund').exists())
+        self.assertTrue(Notification.objects.filter(user=self.s, kind='refund').exists())
+
+
+class WalletPenaltyRegressionTests(TestCase):
+    """ERR-04: wallet payment for penalties must check + deduct + log."""
+
+    def setUp(self):
+        self.s = make_student('penalty@siswa.ukm.edu.my', wallet_balance=Decimal('5.00'))
+        self.w = Machine.objects.create(code='W1', machine_type='washer')
+        self.usage = UsageRecord.objects.create(
+            user=self.s, machine=self.w, started_at=timezone.now() - timedelta(hours=2),
+            ended_at=timezone.now() - timedelta(hours=1), fee_rm=self.w.fee_rm)
+        self.pen = Penalty.objects.create(usage=self.usage, user=self.s,
+                                          amount_rm=Decimal('1.00'))
+        self.c = Client(SERVER_NAME='localhost')
+
+    def test_wallet_pays_penalty_and_deducts(self):
+        self.c.force_login(self.s)
+        r = self.c.post(f'/api/penalties/{self.pen.id}/pay/', {'method': 'wallet'})
+        self.assertEqual(r.status_code, 200, r.json())
+        self.s.refresh_from_db()
+        self.assertEqual(self.s.wallet_balance, Decimal('4.00'))  # 5 - 1
+        self.pen.refresh_from_db()
+        self.assertTrue(self.pen.paid)
+        self.assertTrue(WalletTransaction.objects.filter(
+            user=self.s, kind='penalty').exists())
+
+    def test_wallet_penalty_insufficient(self):
+        self.s.wallet_balance = Decimal('0.50')
+        self.s.save()
+        self.c.force_login(self.s)
+        r = self.c.post(f'/api/penalties/{self.pen.id}/pay/', {'method': 'wallet'})
+        self.assertEqual(r.status_code, 402)
+        self.pen.refresh_from_db()
+        self.assertFalse(self.pen.paid)  # not marked paid for free
+
+    def test_invalid_method_rejected(self):
+        self.c.force_login(self.s)
+        r = self.c.post(f'/api/penalties/{self.pen.id}/pay/', {'method': 'crypto'})
+        self.assertEqual(r.status_code, 400)
+
+
+class PushUnsubscribeRegressionTests(TestCase):
+    """ERR-05: POST /api/push/unsubscribe/ must delete, not re-subscribe."""
+
+    def setUp(self):
+        self.s = make_student('push@siswa.ukm.edu.my')
+        from core.models import PushSubscription
+        PushSubscription.objects.create(
+            user=self.s, endpoint='https://push.example/sub/1',
+            p256dh='key', auth='auth')
+        self.c = Client(SERVER_NAME='localhost')
+
+    def test_unsubscribe_post_deletes(self):
+        self.c.force_login(self.s)
+        r = self.c.post('/api/push/unsubscribe/', {'endpoint': 'https://push.example/sub/1'})
+        self.assertEqual(r.status_code, 200)
+        from core.models import PushSubscription
+        self.assertEqual(PushSubscription.objects.filter(user=self.s).count(), 0)
+
+
+class PayInvalidMachineRegressionTests(TestCase):
+    """ERR-07: pay() on a nonexistent machine returns 404, not 500."""
+
+    def test_pay_404_on_bad_id_with_combo(self):
+        s = make_student('badid@siswa.ukm.edu.my')
+        c = Client(SERVER_NAME='localhost')
+        c.force_login(s)
+        r = c.post('/api/machines/9999/pay/', {'combo_dryer': True, 'method': 'fpx'})
+        self.assertEqual(r.status_code, 404)

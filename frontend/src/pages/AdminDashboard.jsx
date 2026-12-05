@@ -73,11 +73,16 @@ function Overview() {
     return () => { clearInterval(poll); clearInterval(clock); };
   }, []);
 
+  const [oooError, setOooError] = useState('');
   const markOOO = async (m) => {
-    await api.post('/faults/report/', {
-      machine: m.id, kind: 'faulty',
-      description: 'Marked out of order by owner from the live panel.',
-    }).catch(() => {});
+    try {
+      await api.post('/faults/report/', {
+        machine: m.id, kind: 'faulty',
+        description: 'Marked out of order by owner from the live panel.',
+      });
+    } catch (e) {
+      setOooError(e?.response?.data?.detail || 'Could not mark the machine out of order.');
+    }
     api.get('/board/').then(({ data }) => setBoard(data)).catch(() => {});
   };
 
@@ -117,6 +122,7 @@ function Overview() {
         ))}
       </Grid>
 
+      {oooError && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setOooError('')}>{oooError}</Alert>}
       <Grid container spacing={2} mb={3}>
         <Grid item xs={12} md={8}>
       {board && (
@@ -348,7 +354,7 @@ function MachinesAdmin() {
         <TableBody>
           {rows.map((m) => (
             <TableRow key={m.id}>
-              <TableCell fontWeight={700}>{m.code}</TableCell>
+              <TableCell sx={{ fontWeight: 700 }}>{m.code}</TableCell>
               <TableCell>{m.name}</TableCell>
               <TableCell>{m.machine_type}</TableCell>
               <TableCell>
@@ -561,7 +567,7 @@ function VouchersAdmin() {
         <TableBody>
           {rows.map((v) => (
             <TableRow key={v.id}>
-              <TableCell fontWeight={700}>{v.code}</TableCell>
+              <TableCell sx={{ fontWeight: 700 }}>{v.code}</TableCell>
               <TableCell>{v.student || '—'}</TableCell>
               <TableCell>{fmtDT(v.issued_at)}</TableCell>
               <TableCell>{fmtDT(v.claimed_at)}</TableCell>
@@ -601,7 +607,7 @@ function FaultsAdmin() {
         <TableBody>
           {rows.map((f) => (
             <TableRow key={f.id}>
-              <TableCell fontWeight={700}>{f.machine_code}</TableCell>
+              <TableCell sx={{ fontWeight: 700 }}>{f.machine_code}</TableCell>
               <TableCell>{f.kind}</TableCell>
               <TableCell sx={{ maxWidth: 260 }}>{f.description}</TableCell>
               <TableCell>{f.reporter || '—'}</TableCell>
@@ -674,7 +680,7 @@ function BasketLogTab() {
         <TableBody>
           {rows.map((r) => (
             <TableRow key={r.id}>
-              <TableCell fontWeight={700}>#{r.basket_number}</TableCell>
+              <TableCell sx={{ fontWeight: 700 }}>#{r.basket_number}</TableCell>
               <TableCell>{r.machine || '—'}</TableCell>
               <TableCell>{r.user}</TableCell>
               <TableCell>{r.moved_by || '—'}</TableCell>

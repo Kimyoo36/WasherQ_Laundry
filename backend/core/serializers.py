@@ -138,7 +138,7 @@ class FaultSerializer(serializers.ModelSerializer):
             'photo', 'status', 'assigned_to', 'assignee', 'created_at', 'resolved_at', 'resolution_notes',
         ]
         read_only_fields = ['reported_by', 'status', 'resolved_at',
-                            'assigned_to', 'resolution_notes', 'machine']
+                            'assigned_to', 'resolution_notes']
 
 
 class LoginActivitySerializer(serializers.ModelSerializer):

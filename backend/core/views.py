@@ -312,13 +312,14 @@ def pay(request, pk):
     method = request.data.get('method', 'fpx')
     if method not in Payment.Method.values:
         return Response({'detail': 'Unsupported payment method.'}, 400)
-    combo_dryer = bool(request.data.get('combo_dryer')) and Machine.objects.get(pk=pk).machine_type == 'washer'
+    combo_requested = bool(request.data.get('combo_dryer'))
     use_voucher = bool(request.data.get('use_voucher'))
     fail = request.data.get('fail') is True  # sandbox: simulate a declined payment
 
     try:
         with transaction.atomic():
             m = Machine.objects.select_for_update().get(pk=pk)
+            combo_dryer = combo_requested and m.machine_type == Machine.Type.WASHER
             if m.current_user != me or m.status != Machine.Status.RESERVED:
                 return Response({'detail': 'Your hold on this machine has expired.'}, 409)
 
@@ -488,9 +489,11 @@ def claim_voucher(request, pk):
 
 
 @api_view(['POST'])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, NotSuspended])
 def pay_penalty(request, pk):
     method = request.data.get('method', 'fpx')
+    if method not in Payment.Method.values:
+        return Response({'detail': 'Unsupported payment method.'}, 400)
     with transaction.atomic():
         p = Penalty.objects.select_for_update().filter(pk=pk, user=request.user).first()
         if not p:
@@ -502,10 +505,23 @@ def pay_penalty(request, pk):
                                    amount_rm=p.amount_rm, status=Payment.Status.FAILED,
                                    purpose='penalty')
             return Response({'detail': 'Payment was declined by the gateway.'}, 402)
+        me = User.objects.select_for_update().get(pk=request.user.pk)
+        if method == 'wallet':
+            if (me.wallet_balance or Decimal('0.00')) < p.amount_rm:
+                return Response({'detail': 'Insufficient wallet balance.'}, 402)
+            me.wallet_balance = me.wallet_balance - p.amount_rm
+            me.save(update_fields=['wallet_balance'])
         p.paid = True
         p.save(update_fields=['paid'])
-        Payment.objects.create(user=request.user, method=method, amount_rm=p.amount_rm,
-                               status=Payment.Status.SUCCESS, purpose='penalty', usage=p.usage)
+        payment = Payment.objects.create(user=request.user, method=method,
+                                         amount_rm=p.amount_rm,
+                                         status=Payment.Status.SUCCESS,
+                                         purpose='penalty', usage=p.usage)
+        if method == 'wallet':
+            WalletTransaction.objects.create(
+                user=me, kind=WalletTransaction.Kind.PENALTY, amount_rm=-p.amount_rm,
+                balance_after=me.wallet_balance, reference=payment.reference,
+                notes='Late-collection penalty #%d' % p.pk)
     return Response(PenaltySerializer(p).data)
 
 
@@ -539,11 +555,16 @@ class ReportFaultView(generics.CreateAPIView):
     serializer_class = FaultSerializer
 
     def perform_create(self, serializer):
-        f = serializer.save(reported_by=self.request.user)
-        audit(self.request.user, 'report_fault', f.machine.code, f.description[:120])
-        if f.kind == FaultReport.Kind.FAULTY and f.machine.status == Machine.Status.IN_USE:
-            # the student's cycle is interrupted: refund it automatically
-            engine.refund_faulted_cycle(f.machine, actor=self.request.user)
+        with transaction.atomic():
+            # capture the running state BEFORE FaultReport.save() flips the
+            # machine to OUT_OF_ORDER, then refund the interrupted cycle
+            machine = Machine.objects.select_for_update().get(
+                pk=serializer.validated_data['machine'].pk)
+            was_in_use = machine.status == Machine.Status.IN_USE
+            f = serializer.save(reported_by=self.request.user)
+            audit(self.request.user, 'report_fault', f.machine.code, f.description[:120])
+            if f.kind == FaultReport.Kind.FAULTY and was_in_use:
+                engine.refund_faulted_cycle(machine, actor=self.request.user)
 
 
 # ---------------------------------------------------------------- crew
@@ -778,7 +799,13 @@ class MachineDetailView(generics.RetrieveUpdateAPIView):
         if request.user.role != User.Role.OWNER:
             return Response({'detail': 'Owner access only.'}, 403)
         obj = self.get_object()
-        resp = super().update(request, *args, **kwargs)
+        was_in_use = obj.status == Machine.Status.IN_USE
+        with transaction.atomic():
+            resp = super().update(request, *args, **kwargs)
+            obj.refresh_from_db()
+            if was_in_use and obj.status == Machine.Status.OUT_OF_ORDER:
+                # the owner pulled the plug on a running cycle: refund it
+                engine.refund_faulted_cycle(obj, actor=request.user)
         audit(request.user, 'edit_machine', obj.code, str(request.data))
         return resp
 
@@ -968,13 +995,9 @@ def wallet_topup(request):
 
 # ---------------------------------------------------------------- push
 
-@api_view(['POST', 'DELETE'])
+@api_view(['POST'])
 @permission_classes([IsAuthenticated])
-def push_subscription(request):
-    if request.method == 'DELETE':
-        endpoint = request.data.get('endpoint')
-        PushSubscription.objects.filter(user=request.user, endpoint=endpoint).delete()
-        return Response({'detail': 'Unsubscribed.'})
+def push_subscribe(request):
     endpoint = request.data.get('endpoint')
     if not endpoint:
         return Response({'detail': 'endpoint required.'}, 400)
@@ -984,6 +1007,16 @@ def push_subscription(request):
         defaults={'user': request.user, 'p256dh': keys.get('p256dh', ''),
                   'auth': keys.get('auth', '')})
     return Response({'detail': 'Subscribed.'}, status=201)
+
+
+@api_view(['POST', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def push_unsubscribe(request):
+    endpoint = request.data.get('endpoint') or request.query_params.get('endpoint')
+    if not endpoint:
+        return Response({'detail': 'endpoint required.'}, 400)
+    PushSubscription.objects.filter(user=request.user, endpoint=endpoint).delete()
+    return Response({'detail': 'Unsubscribed.'})
 
 
 # ---------------------------------------------------------------- holding basket
@@ -1018,12 +1051,22 @@ def basket_view(request):
         basket_number = int(basket_number)
     except (TypeError, ValueError):
         return Response({'detail': 'basket_number is required.'}, 400)
+    if basket_number < 1:
+        return Response({'detail': 'basket_number must be 1 or greater.'}, 400)
+    # run overdue transitions first so any RM 1 penalty is charged consistently
+    engine.tick()
+    try:
+        with transaction.atomic():
+            m = Machine.objects.select_for_update().get(pk=machine_id)
+    except (Machine.DoesNotExist, ValueError, TypeError):
+        return Response({'detail': 'Machine not found.'}, 404)
+    if m.status != Machine.Status.FINISHED:
+        return Response({'detail': 'Only finished machines can be moved.'}, 409)
+    if not m.collect_deadline or m.collect_deadline > timezone.now():
+        return Response({'detail': 'The 20-minute grace period has not passed yet.'}, 409)
+    if not m.current_user_id:
+        return Response({'detail': 'No active student on this machine.'}, 409)
     with transaction.atomic():
-        m = Machine.objects.select_for_update().get(pk=machine_id)
-        if m.status != Machine.Status.FINISHED:
-            return Response({'detail': 'Only finished machines can be moved.'}, 409)
-        if not m.collect_deadline or m.collect_deadline > timezone.now():
-            return Response({'detail': 'The 20-minute grace period has not passed yet.'}, 409)
         usage = UsageRecord.objects.filter(machine=m, user_id=m.current_user_id,
                                            ended_at__isnull=False).order_by('-ended_at').first()
         item = HoldingBasketItem.objects.create(

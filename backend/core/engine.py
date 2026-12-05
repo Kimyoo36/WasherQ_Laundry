@@ -147,14 +147,15 @@ def _combo_handoff():
             continue
         usage = UsageRecord.objects.filter(machine=m, user_id=m.current_user_id,
                                            ended_at__isnull=True).order_by('-started_at').first()
-        if not usage or not usage.combo_dryer:
+        if not usage or not usage.combo_dryer or usage.combo_handed_off:
             continue
-        # already queued or already holding a dryer? then nothing to do
+        # already queued or already has a dryer (any active state)? nothing to do
         if QueueEntry.objects.filter(user_id=m.current_user_id, machine_type=Machine.Type.DRYER).exists():
             continue
         if Machine.objects.filter(current_user_id=m.current_user_id,
                                   machine_type=Machine.Type.DRYER,
-                                  status=Machine.Status.RESERVED).exists():
+                                  status__in=[Machine.Status.RESERVED, Machine.Status.IN_USE,
+                                              Machine.Status.FINISHED]).exists():
             continue
         free = Machine.objects.select_for_update().filter(
             machine_type=Machine.Type.DRYER, status=Machine.Status.AVAILABLE).first()
@@ -167,12 +168,15 @@ def _combo_handoff():
                 user_id=m.current_user_id, kind='your_turn', machine=free,
                 message='Combo hand-off: %s is now held for you — move your clothes over when the wash ends.' % free.name)
         else:
-            max_pos = QueueEntry.objects.filter(machine_type=Machine.Type.DRYER)                 .aggregate(mx=Max('position'))['mx']
+            max_pos = QueueEntry.objects.select_for_update().filter(
+                machine_type=Machine.Type.DRYER).aggregate(mx=Max('position'))['mx']
             QueueEntry.objects.create(user_id=m.current_user_id, machine_type=Machine.Type.DRYER,
                                       position=(max_pos or 0) + 1)
             Notification.objects.create(
                 user_id=m.current_user_id, kind='combo_queued', machine=m,
                 message='Combo hand-off: you are queued for a dryer for when your wash on %s ends.' % m.code)
+        usage.combo_handed_off = True
+        usage.save(update_fields=['combo_handed_off'])
 
 
 @transaction.atomic
@@ -181,7 +185,7 @@ def _ending_soon_alerts():
     horizon = now() + timedelta(minutes=5)
     for m in Machine.objects.select_for_update().filter(
             status=Machine.Status.IN_USE, cycle_ends_at__gte=now(), cycle_ends_at__lte=horizon):
-        if not m.current_user_id or not m.cycle_ends_at:
+        if not m.current_user_id or not m.cycle_ends_at or not m.cycle_started_at:
             continue
         already = Notification.objects.filter(user_id=m.current_user_id, kind='ending_soon',
                                               machine=m, created_at__gte=m.cycle_started_at).exists()
@@ -199,7 +203,7 @@ def _penalty_warning_alerts():
     for m in Machine.objects.select_for_update().filter(
             status=Machine.Status.FINISHED, collect_deadline__gte=now(),
             collect_deadline__lte=horizon):
-        if not m.current_user_id or not m.collect_deadline:
+        if not m.current_user_id or not m.collect_deadline or not m.cycle_finished_at:
             continue
         already = Notification.objects.filter(user_id=m.current_user_id, kind='penalty_warning',
                                               machine=m, created_at__gte=m.cycle_finished_at).exists()

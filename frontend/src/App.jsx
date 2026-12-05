@@ -5,7 +5,6 @@ import { AuthProvider, useAuth } from './auth';
 import { lightTheme, darkTheme } from './theme';
 import LoginPage from './pages/LoginPage';
 import StudentApp from './pages/StudentApp';
-import AccountActivity from './pages/AccountActivity';
 import AdminDashboard from './pages/AdminDashboard';
 import CrewTasks from './pages/CrewTasks';
 import AppLayout from './components/AppLayout';
@@ -89,7 +88,7 @@ export default function App() {
             <Route path="/student/account" element={
               <RequireRole role="student">
                 <AppLayout dark={dark} onToggleDark={toggleDark}>
-                  <AccountActivity />
+                  <StudentApp />
                 </AppLayout>
               </RequireRole>
             } />

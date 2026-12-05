@@ -171,7 +171,7 @@ export default function CrewTasks() {
               <TableBody>
                 {data.resolved.map((f) => (
                   <TableRow key={f.id}>
-                    <TableCell fontWeight={700}>{f.machine_code}</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>{f.machine_code}</TableCell>
                     <TableCell sx={{ maxWidth: 260 }}>{f.description}</TableCell>
                     <TableCell>{fmtDT(f.resolved_at)}</TableCell>
                     <TableCell sx={{ maxWidth: 260 }}>{f.resolution_notes || '—'}</TableCell>

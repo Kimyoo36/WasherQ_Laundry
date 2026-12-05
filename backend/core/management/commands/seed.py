@@ -83,6 +83,12 @@ class Command(BaseCommand):
         aisyah, daniel, nurul = students['A187001'], students['A187002'], students['A187003']
         farid, siti, kevin = students['A187004'], students['A187005'], students['A187006']
 
+        # demo wallet balances so the Campus Wallet can be tested immediately
+        daniel.wallet_balance = Decimal('20.00')
+        daniel.save(update_fields=['wallet_balance'])
+        farid.wallet_balance = Decimal('10.00')
+        farid.save(update_fields=['wallet_balance'])
+
         # ---- machines ----
         for i in range(1, 6):
             Machine.objects.update_or_create(
@@ -98,10 +104,15 @@ class Command(BaseCommand):
             )
         machines = {m.code: m for m in Machine.objects.all()}
 
-        # clean board before re-seeding states
+        # clean board before re-seeding states (all dependent rows too)
+        from core.models import Notification, WalletTransaction, HoldingBasketItem
         UsageRecord.objects.all().delete()
+        Payment.objects.all().delete()
         Voucher.objects.all().delete()
         Penalty.objects.all().delete()
+        Notification.objects.all().delete()
+        WalletTransaction.objects.all().delete()
+        HoldingBasketItem.objects.all().delete()
         QueueEntry_delete = None
         from core.models import QueueEntry
         QueueEntry.objects.all().delete()
@@ -166,7 +177,9 @@ class Command(BaseCommand):
 
         # Queue demo: only meaningful when every dryer is busy, otherwise the
         # engine instantly auto-assigns a free dryer and empties the queue (H10).
-        # Kevin's washer is finished; make every dryer busy first:
+        # Make ALL dryers busy (D1, D2, D3, D5) with D4 offline, then queue two
+        # students who hold no dryer (nurul has W2, siti has nothing).
+        start('D2', daniel, 18)
         start('D5', kevin, 10)
         d3 = machines['D3']
         d3.status = Machine.Status.IN_USE
@@ -177,7 +190,7 @@ class Command(BaseCommand):
         from core.models import UsageRecord as _UR
         _UR.objects.get_or_create(user=farid, machine=d3, started_at=d3.cycle_started_at,
                                   defaults={'fee_rm': d3.fee_rm})
-        QueueEntry.objects.create(machine_type=Machine.Type.DRYER, user=aisyah, position=1)
+        QueueEntry.objects.create(machine_type=Machine.Type.DRYER, user=nurul, position=1)
         QueueEntry.objects.create(machine_type=Machine.Type.DRYER, user=siti, position=2)
 
         # Farid: one claimed (unused) RM1 voucher
@@ -185,7 +198,7 @@ class Command(BaseCommand):
                                claimed_at=now - timedelta(days=1))
 
         # ---- usage history (14 days, all demo students) ----
-        today0 = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        today0 = timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
         washers = [machines[f'W{i}'] for i in (1, 2, 3, 5)]  # W4 is faulty
         dryers = [machines[f'D{i}'] for i in (1, 2, 3, 5)]
 

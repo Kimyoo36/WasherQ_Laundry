@@ -167,7 +167,7 @@ REST_FRAMEWORK = {
     ],
 }
 
-# Vite dev server + local origins
+# Vite dev server + local origins; the public origin joins via PUBLIC_BASE_URL
 CORS_ALLOWED_ORIGINS = [
     'http://localhost:5173',
     'http://127.0.0.1:5173',
@@ -178,7 +178,17 @@ CSRF_TRUSTED_ORIGINS = [
     'http://localhost:5173', 'http://127.0.0.1:5173',
     'http://localhost:5174', 'http://127.0.0.1:5174',
 ]
+PUBLIC_BASE_URL = os.environ.get('PUBLIC_BASE_URL', '').rstrip('/')
+if PUBLIC_BASE_URL:
+    CORS_ALLOWED_ORIGINS.append(PUBLIC_BASE_URL)
+    CSRF_TRUSTED_ORIGINS.append(PUBLIC_BASE_URL)
 CORS_ALLOW_CREDENTIALS = True
+
+# HTTPS-only session/CSRF cookies and proxy header awareness in production
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
 
 TIME_ZONE = 'Asia/Kuala_Lumpur'
 
