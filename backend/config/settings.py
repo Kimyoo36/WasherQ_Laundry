@@ -234,9 +234,13 @@ TIME_ZONE = 'Asia/Kuala_Lumpur'
 # MUST be 'false' in production; demo accounts removed before launch.
 SHOW_DEMO_ACCOUNTS = os.environ.get('SHOW_DEMO_ACCOUNTS', 'false').lower() == 'true'
 
-# Dev/demo simulation: bot students + fake IoT heartbeats. MUST be false in
-# production — real machines publish MQTT heartbeats and must not be overwritten.
+# Dev/demo simulation: bot students. MUST be false in production.
 LAUNDRY_SIMULATION = os.environ.get('LAUNDRY_SIMULATION', 'false').lower() == 'true'
+
+# Require real MQTT controller heartbeats before keeping machines online.
+# Leave false until physical IoT hardware is wired; otherwise machines flip to
+# Offline (Status Unknown) after HEARTBEAT_LOST_SECONDS.
+IOT_HEARTBEAT_REQUIRED = os.environ.get('IOT_HEARTBEAT_REQUIRED', 'false').lower() == 'true'
 
 # Web push (Firebase Cloud Messaging / Web Push VAPID). Empty in dev: the
 # frontend falls back to in-app notifications.

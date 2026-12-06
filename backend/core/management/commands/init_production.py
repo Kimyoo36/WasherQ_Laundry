@@ -93,17 +93,27 @@ class Command(BaseCommand):
         # any OTHER owner accounts are removed so there is exactly one admin
         User.objects.filter(role=User.Role.OWNER).exclude(pk=owner.pk).delete()
 
-        # ---- 3. ten clean machines ----
+        # ---- 3. ten machines (9 available + W4 out of order) ----
         for i in range(1, 6):
+            status = Machine.Status.OUT_OF_ORDER if i == 4 else Machine.Status.AVAILABLE
             Machine.objects.update_or_create(
                 code=f'W{i}',
                 defaults=dict(machine_type=Machine.Type.WASHER, cycle_minutes=45,
-                              fee_rm=Decimal('5.00'), status=Machine.Status.AVAILABLE,
+                              fee_rm=Decimal('5.00'), status=status,
                               current_user=None, hold_expires_at=None,
                               cycle_started_at=None, cycle_ends_at=None,
                               cycle_finished_at=None, collect_deadline=None,
                               heartbeat_at=now, demo_offline=False),
             )
+        w4 = Machine.objects.get(code='W4')
+        FaultReport.objects.create(
+            machine=w4,
+            reported_by=owner,
+            kind=FaultReport.Kind.LEAK,
+            description='Soap suds overflowing from the washer door mid-cycle. Technician notified.',
+            photo='/faults/washer-soap-overflow.png',
+            status=FaultReport.Status.OPEN,
+        )
         for i in range(1, 6):
             Machine.objects.update_or_create(
                 code=f'D{i}',

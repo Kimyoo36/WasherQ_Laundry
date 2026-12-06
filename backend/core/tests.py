@@ -744,7 +744,8 @@ class InitProductionTests(TestCase):
         self.assertEqual(User.objects.filter(role=User.Role.CREW).count(), 0)
 
         self.assertEqual(Machine.objects.count(), 10)
-        self.assertEqual(Machine.objects.filter(status=Machine.Status.AVAILABLE).count(), 10)
+        self.assertEqual(Machine.objects.filter(status=Machine.Status.AVAILABLE).count(), 9)
+        self.assertEqual(Machine.objects.get(code='W4').status, Machine.Status.OUT_OF_ORDER)
         washers = Machine.objects.filter(machine_type='washer')
         dryers = Machine.objects.filter(machine_type='dryer')
         self.assertTrue(all(w.fee_rm == Decimal('5.00') and w.cycle_minutes == 45 for w in washers))
@@ -770,17 +771,20 @@ class InitProductionTests(TestCase):
         self.assertEqual(cards['utilisation_pct'], 0.0)
         self.assertEqual(cards['penalties_rm'], 0.0)
         self.assertEqual(cards['vouchers_issued'], 0)
-        self.assertEqual(cards['open_faults'], 0)
+        self.assertEqual(cards['open_faults'], 1)
         self.assertEqual(cards['students'], 0)
         # charts: 15 hour buckets, no None/NaN
         self.assertEqual(len(r.json()['charts']['peak_hours']['values']), 15)
         self.assertTrue(all(v == 0 for v in r.json()['charts']['usage_per_day']['values']))
-        # admin lists render empty (not 500)
+        # admin lists render cleanly (not 500)
         for path in ('/api/admin/penalties/', '/api/admin/vouchers/',
-                     '/api/admin/faults/', '/api/admin/audit/', '/api/admin/students/'):
+                     '/api/admin/audit/', '/api/admin/students/'):
             resp = c.get(path)
             self.assertEqual(resp.status_code, 200, path)
             self.assertEqual(resp.json(), [], path)
+        faults_resp = c.get('/api/admin/faults/')
+        self.assertEqual(faults_resp.status_code, 200)
+        self.assertEqual(len(faults_resp.json()), 1)
         # feedback stats endpoint handles zero rows
         r = c.get('/api/admin/feedback/')
         self.assertEqual(r.status_code, 200)
@@ -792,6 +796,18 @@ class InitProductionTests(TestCase):
         c = Client(SERVER_NAME='localhost')
         r = c.get('/api/public/board/')
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.json()['washers_available'], 5)
+        self.assertEqual(r.json()['washers_available'], 4)
         self.assertEqual(r.json()['dryers_available'], 5)
         self.assertEqual(len(r.json()['machines']), 10)
+
+    def test_machines_stay_online_without_mqtt_hardware(self):
+        """With LAUNDRY_SIMULATION=False and IOT_HEARTBEAT_REQUIRED=False,
+        machines must not flip to Offline after 90s and UNKNOWN recovers."""
+        from django.test import override_settings
+        w = Machine.objects.create(
+            code='W9', machine_type='washer', status=Machine.Status.UNKNOWN,
+            heartbeat_at=timezone.now() - timedelta(minutes=10))
+        with override_settings(LAUNDRY_SIMULATION=False, IOT_HEARTBEAT_REQUIRED=False):
+            engine.tick()
+        w.refresh_from_db()
+        self.assertEqual(w.status, Machine.Status.AVAILABLE)

@@ -238,12 +238,12 @@ def _charge_penalties():
 
 @transaction.atomic
 def _expire_heartbeats():
-    """In production each IoT controller publishes an MQTT heartbeat every ~30 s and
-    a missed heartbeat window genuinely marks a machine unknown. In this dev build
-    there is no broker, so machines simulate a healthy heartbeat on every tick and
-    only machines flagged demo_offline lose their signal. With LAUNDRY_SIMULATION
-    disabled (production) only the real heartbeat_at field decides."""
+    """When physical IoT controllers are attached (IOT_HEARTBEAT_REQUIRED=true),
+    a missed MQTT heartbeat marks a machine Status Unknown (Offline). When
+    running web-only without physical MQTT hardware (default), keep non-broken
+    machines online and only mark machines with demo_offline=True as Unknown."""
     simulate = getattr(settings, 'LAUNDRY_SIMULATION', False)
+    require_iot = getattr(settings, 'IOT_HEARTBEAT_REQUIRED', False)
     for m in Machine.objects.select_for_update():
         if m.status == Machine.Status.OUT_OF_ORDER:
             continue
@@ -254,21 +254,20 @@ def _expire_heartbeats():
                 m.heartbeat_at = None
                 m.save(update_fields=['status', 'heartbeat_at', 'updated_at'])
                 log.info('heartbeat lost on %s', m.code)
-        elif simulate:
-            m.heartbeat_at = now()
-            m.save(update_fields=['heartbeat_at'])
+        elif not require_iot:
+            if m.status == Machine.Status.UNKNOWN and not getattr(m, 'demo_offline', False):
+                m.status = Machine.Status.AVAILABLE
+                m.heartbeat_at = now()
+                m.save(update_fields=['status', 'heartbeat_at', 'updated_at'])
+            else:
+                m.heartbeat_at = now()
+                m.save(update_fields=['heartbeat_at'])
         else:
-            # production: a genuinely stale heartbeat marks the machine unknown
+            # hardware MQTT mode: a genuinely stale heartbeat marks the machine unknown
             lost = timedelta(seconds=RULES['HEARTBEAT_LOST_SECONDS'])
-            if m.heartbeat_at and (now() - m.heartbeat_at) > lost and                     m.status not in (Machine.Status.UNKNOWN, Machine.Status.OUT_OF_ORDER):
+            if m.heartbeat_at and (now() - m.heartbeat_at) > lost and m.status not in (Machine.Status.UNKNOWN, Machine.Status.OUT_OF_ORDER):
                 m.status = Machine.Status.UNKNOWN
                 m.save(update_fields=['status', 'updated_at'])
-    # clear unknown when the flag is gone (heartbeat restored)
-    for m in Machine.objects.select_for_update().filter(status=Machine.Status.UNKNOWN):
-        if simulate and not getattr(m, 'demo_offline', False):
-            m.status = Machine.Status.AVAILABLE
-            m.heartbeat_at = now()
-            m.save(update_fields=['status', 'heartbeat_at', 'updated_at'])
 
 
 @transaction.atomic
