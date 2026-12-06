@@ -21,12 +21,18 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument('--password', type=str, default=None,
                             help='Admin password (overrides ADMIN_PASSWORD env).')
+        parser.add_argument('--if-empty', action='store_true', default=False,
+                            help='Only initialize when no users or machines exist yet (safe for deploy build commands).')
 
     def handle(self, *args, **options):
         from core.models import (User, Machine, UsageRecord, Payment, Penalty,
                                  Voucher, FaultReport, QueueEntry, Notification,
                                  WalletTransaction, PushSubscription,
                                  HoldingBasketItem, Feedback, LoginActivity, AuditLog)
+
+        if options.get('if_empty') and (User.objects.exists() or Machine.objects.exists()):
+            self.stdout.write('Database already initialized (--if-empty skipped).')
+            return
 
         now = timezone.now()
 

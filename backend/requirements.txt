@@ -1,6 +1,9 @@
 Django==6.1.4
 djangorestframework==3.18.3
-django-cors-headers==6.0.0
+django-cors-headers==4.9.0
 gunicorn==23.0.0
-# MySQL driver for production (optional in dev):
+whitenoise>=6.8.0
+dj-database-url>=2.3.0
+psycopg[binary]>=3.2.0
+# MySQL driver for VPS production (optional in dev):
 # mysqlclient==2.2.7
